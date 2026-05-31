@@ -855,6 +855,7 @@ var
   LInvEvents: TArray<TInventoryEvent>;
   LSpellCasts: TDictionary<Int64, TArray<string>>;
   LCurrentLang: string;
+  LLimit, LOffset, LTotal: Integer;
 begin
   RequireLogin;
 
@@ -878,9 +879,16 @@ begin
 
   LCurrentLang := ViewData['current_lang'].AsString;
 
+  LLimit := StrToIntDef(Context.Request.QueryStringParam('limit'), 20);
+  if LLimit < 1 then LLimit := 20;
+  if LLimit > 200 then LLimit := 200;        // clamp oversized client values
+  LOffset := StrToIntDef(Context.Request.QueryStringParam('offset'), 0);
+  if LOffset < 0 then LOffset := 0;
+
   LStepsRepo := TStepsRepo.Create(CMainConnection);
   try
-    LStepList := LStepsRepo.ListByAdventure(Id, True);
+    LStepList := LStepsRepo.ListByAdventurePaged(Id, True, LLimit, LOffset);
+    LTotal := LStepsRepo.CountByAdventure(Id, True);
   finally
     LStepsRepo.Free;
   end;
@@ -915,9 +923,16 @@ begin
     LSpellCasts.Free;
   end;
 
-  // Fragment-only response — the partial doesn't extend a layout, so we
-  // skip the base wrapper entirely.
-  Render(RenderView('partials/_timeline'));
+  ViewData['has_more']    := LOffset + LLimit < LTotal;
+  ViewData['next_offset'] := IntToStr(LOffset + LLimit);
+  ViewData['page_limit']  := IntToStr(LLimit);
+
+  // offset 0 = a full (re)render of #timeline-area; offset > 0 = a "load more"
+  // batch appended in place of the previous button.
+  if LOffset > 0 then
+    Render(RenderView('partials/_timeline_more'))
+  else
+    Render(RenderView('partials/_timeline'));
 end;
 
 end.
