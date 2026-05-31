@@ -618,6 +618,7 @@ var
   LInvEventsRepo: TInventoryEventsRepo;
   LInvEvents: TArray<TInventoryEvent>;
   LSpellCasts: TDictionary<Int64, TArray<string>>;
+  LTotal: Integer;
 begin
   RequireLogin;
   LCurrentLang := ViewData['current_lang'].AsString;
@@ -729,11 +730,12 @@ begin
     end;
   end;
 
-  // Timeline: pull the full step list (including undone rows so the partial
-  // can apply is-undone styling). Newest-first as returned by the repo.
+  // Timeline: pull the first page of steps (including undone rows so the
+  // partial can apply is-undone styling). Newest-first as returned by the repo.
   LStepsRepo := TStepsRepo.Create(CMainConnection);
   try
-    LStepList := LStepsRepo.ListByAdventure(LAdv.Id, True);
+    LStepList := LStepsRepo.ListByAdventurePaged(LAdv.Id, True, 20, 0);
+    LTotal := LStepsRepo.CountByAdventure(LAdv.Id, True);
   finally
     LStepsRepo.Free;
   end;
@@ -797,6 +799,9 @@ begin
   ViewData['stats']                := LStats;
   ViewData['inventory']            := LInventory;
   ViewData['steps']                := LStepsArr;
+  ViewData['has_more']             := LTotal > 20;
+  ViewData['next_offset']          := '20';
+  ViewData['page_limit']           := '20';
   ViewData['spells_panel_visible'] := Length(LSpellSnapshot) > 0;
   ViewData['spells_available']     := LSpellAvailArr;
   ViewData['spells_consumed']      := LSpellConsumedArr;
