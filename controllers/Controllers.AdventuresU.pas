@@ -674,18 +674,21 @@ begin
       LStatList.Free;
     end;
 
-    // Inventory: fold non-undone events into current quantities. The
-    // name_url field is pre-encoded server-side so the panel template can
-    // embed it directly in the modal-open hx-get URL.
+    // Inventory: fold non-undone events into current quantities. id drives
+    // the modal-open URL (.../inventory/items/<id>/modal); name_url is
+    // pre-encoded server-side so the panel template can embed it directly
+    // in search/filter contexts without an extra template filter.
     LInventory := TJsonArray.Create;
     LInvList := LStateSvc.GetCurrentInventory(LAdv.Id);
     try
       for LInvItem in LInvList do
       begin
         LInvObj := LInventory.AddObject;
-        LInvObj.S['name']     := LInvItem.Name;
-        LInvObj.S['name_url'] := TNetEncoding.URL.Encode(LInvItem.Name);
-        LInvObj.I['quantity'] := LInvItem.Quantity;
+        LInvObj.L['id']          := LInvItem.Id;
+        LInvObj.S['description'] := LInvItem.Description;
+        LInvObj.S['name']        := LInvItem.Name;
+        LInvObj.S['name_url']    := TNetEncoding.URL.Encode(LInvItem.Name);
+        LInvObj.I['quantity']    := LInvItem.Quantity;
       end;
     finally
       LInvList.Free;

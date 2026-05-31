@@ -507,6 +507,16 @@ begin
   if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
   LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
   try
+    try
+      LItemsRepo.GetById(LAdv.Id, ItemId);
+    except
+      on EInventoryItemNotFound do
+      begin
+        Context.Response.StatusCode := HTTP_STATUS.NotFound;
+        Render(SItemGone);
+        Exit;   // outer finally still frees LItemsRepo exactly once
+      end;
+    end;
     LItemsRepo.SetDescription(LAdv.Id, ItemId, Trim(ADescription));
   finally
     LItemsRepo.Free;

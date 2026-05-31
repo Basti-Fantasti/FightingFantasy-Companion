@@ -137,6 +137,13 @@ type
     ///   the rename response reflects the corrected name.
     /// </summary>
     [Test] procedure RenameItemUpdatesPanel;
+    /// <summary>
+    ///   A full-page GET /adventures/1 must embed a numeric item id in each
+    ///   inventory item's modal-open URL so that the item button is functional
+    ///   without requiring an HTMX partial refresh. Regression guard for the
+    ///   GetAdventureData path that previously omitted id and description.
+    /// </summary>
+    [Test] procedure InitialPlayPageItemHasModalLink;
   end;
 
 implementation
@@ -1014,14 +1021,66 @@ begin
     try LBody.Add('kind=gain'); LBody.Add('item_name=Swrod'); LBody.Add('quantity=1');
       LBody.Add('last_step_id=' + IntToStr(LLastStepId));
       LResp := LHttp.Post(FBaseUrl + '/adventures/1/inventory', LBody); finally LBody.Free; end;
-    LItemId := ExtractHiddenInt(LResp, 'item_id'); // panel embeds a hidden item_id per row
-    Assert.IsTrue(LItemId > 0, 'panel must expose the new item id. Body: ' + LResp);
+    LItemId := StrToInt64(TRegEx.Match(LResp, 'inventory/items/(\d+)/modal').Groups[1].Value);
+    Assert.IsTrue(LItemId > 0, 'panel must expose the new item id via modal link. Body: ' + LResp);
     LBody := TStringList.Create;
     try LBody.Add('name=Sword');
       LResp := LHttp.Post(FBaseUrl + '/adventures/1/inventory/items/' +
         IntToStr(LItemId) + '/rename', LBody); finally LBody.Free; end;
     Assert.IsTrue(LResp.Contains('Sword') and not LResp.Contains('Swrod'),
       'rename should replace the item name in the panel. Body: ' + LResp);
+  finally
+    LCookies.Free; LHttp.Free;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.InitialPlayPageItemHasModalLink;
+var
+  LHttp: TIdHTTP; LCookies: TIdCookieManager; LBody: TStringList;
+  LResp, LPage: string; LLastStepId: Int64;
+begin
+  LHttp := TIdHTTP.Create(nil); LCookies := TIdCookieManager.Create(LHttp);
+  try
+    LHttp.CookieManager := LCookies; LHttp.AllowCookies := True;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions +
+      [hoNoProtocolErrorException, hoWantProtocolErrorContent];
+
+    // Signup.
+    LBody := TStringList.Create;
+    try LBody.Add('username=alice'); LBody.Add('password=secret123');
+      LHttp.Post(FBaseUrl + '/signup', LBody); finally LBody.Free; end;
+
+    // Create adventure.
+    LBody := TStringList.Create;
+    try LBody.Add('book_id=1'); LBody.Add('title=Modal Link Test');
+      LHttp.Post(FBaseUrl + '/adventures', LBody); finally LBody.Free; end;
+
+    // Log one step so we have a valid last_step_id.
+    LLastStepId := ExtractHiddenInt(LHttp.Get(FBaseUrl + '/adventures/1'), 'last_step_id');
+    LBody := TStringList.Create;
+    try LBody.Add('last_step_id=' + IntToStr(LLastStepId));
+      LBody.Add('to_section=5'); LBody.Add('note=');
+      LResp := LHttp.Post(FBaseUrl + '/adventures/1/steps', LBody);
+      LLastStepId := ExtractHiddenInt(LResp, 'last_step_id'); finally LBody.Free; end;
+
+    // Add an item via POST /adventures/1/inventory.
+    LBody := TStringList.Create;
+    try LBody.Add('kind=gain'); LBody.Add('item_name=Lantern');
+      LBody.Add('quantity=1'); LBody.Add('last_step_id=' + IntToStr(LLastStepId));
+      LHttp.Post(FBaseUrl + '/adventures/1/inventory', LBody); finally LBody.Free; end;
+
+    // Full-page GET — exercises the GetAdventureData path in AdventuresU,
+    // not the RenderInventoryPanel path in InventoryU.
+    LPage := LHttp.Get(FBaseUrl + '/adventures/1');
+    Assert.AreEqual(200, LHttp.ResponseCode,
+      'Full-page adventure GET should return 200. Body: ' + LPage);
+
+    Assert.IsTrue(LPage.Contains('Lantern'),
+      'Full-page render must include the added item name. Body: ' + LPage);
+
+    Assert.IsTrue(TRegEx.IsMatch(LPage, 'inventory/items/\d+/modal'),
+      'Full-page render must embed a numeric item id in the modal link. Body: ' + LPage);
   finally
     LCookies.Free; LHttp.Free;
   end;
