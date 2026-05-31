@@ -12,7 +12,11 @@
     stat_changes, inventory_events) into the live state a player needs:
     the current section, the current stat values, and the current inventory.
 
-    GetCurrentSection resolves adventures.last_step_id to steps.to_section.
+    GetCurrentSection returns the destination of the most recent surviving
+    move: the to_section of the latest non-undone, non-setup step. It does not
+    read adventures.last_step_id, which keeps pointing at a soft-undone row
+    until a redo or a fresh LogStep. This mirrors TGraphBuilder so the step
+    form and the graph view agree on the current section after an undo.
     GetStatsHistory folds stat_changes for the adventure into one TStatSnapshot
     per stat_def: seeded from stat_defs.default_value, then overwritten in
     chronological order by every non-undone stat change. Display names are
@@ -84,9 +88,11 @@ type
     constructor Create(const AConnectionName: string);
 
     /// <summary>
-    ///   Returns the section number the player is currently on. Reads the
-    ///   adventure's last_step_id and resolves it to steps.to_section.
-    ///   Returns 0 when last_step_id is NULL (no steps recorded yet).
+    ///   Returns the section number the player is currently on: the to_section
+    ///   of the latest non-undone, non-setup step. Returns 0 when no such step
+    ///   exists (no moves recorded, or every move has been undone). Derived
+    ///   from the surviving step history rather than adventures.last_step_id so
+    ///   undoing the latest step correctly rolls the current section back.
     /// </summary>
     function GetCurrentSection(AAdventureId: Int64): Integer;
 
@@ -158,8 +164,6 @@ function TAdventureStateService.GetCurrentSection(AAdventureId: Int64): Integer;
 var
   LC: TFDConnection;
   LQ: TFDQuery;
-  LLastStepField: TField;
-  LLastStepId: Int64;
 begin
   Result := 0;
   LC := TFDConnection.Create(nil);
@@ -168,16 +172,15 @@ begin
     LC.ConnectionDefName := FConn;
     LC.Open;
     LQ.Connection := LC;
-    LQ.Open('SELECT last_step_id FROM adventures WHERE id=:i',
-      [AAdventureId]);
-    if LQ.Eof then
-      Exit;
-    LLastStepField := LQ.FieldByName('last_step_id');
-    if LLastStepField.IsNull then
-      Exit;
-    LLastStepId := LLastStepField.AsLargeInt;
-    LQ.Close;
-    LQ.Open('SELECT to_section FROM steps WHERE id=:i', [LLastStepId]);
+    // Current section = destination of the most recent surviving move. Taken
+    // from the latest non-undone, non-setup step rather than
+    // adventures.last_step_id, which keeps pointing at a soft-undone row until
+    // a redo or a fresh LogStep. Mirrors TGraphBuilder's "current" so the step
+    // form and the graph view stay in agreement after an undo.
+    LQ.Open(
+      'SELECT to_section FROM steps ' +
+      'WHERE adventure_id=:i AND undone=0 AND kind<>''setup'' ' +
+      'ORDER BY seq DESC LIMIT 1', [AAdventureId]);
     if not LQ.Eof then
       Result := LQ.FieldByName('to_section').AsInteger;
   finally

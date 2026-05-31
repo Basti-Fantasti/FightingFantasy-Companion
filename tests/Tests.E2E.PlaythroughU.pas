@@ -118,6 +118,13 @@ type
     ///   the same token no longer authenticates afterwards.
     /// </summary>
     [Test] procedure LogoutClearsAndRevokesRememberCookie;
+    /// <summary>
+    ///   Undoing the latest step must refresh the step form over HTMX so the
+    ///   "from" field rolls back without a page reload: the undo response
+    ///   carries the step form as an out-of-band swap with from_section set to
+    ///   the prior step's destination.
+    /// </summary>
+    [Test] procedure UndoRefreshesStepFormFromField;
   end;
 
 implementation
@@ -831,6 +838,103 @@ begin
     Assert.AreEqual(302, LHttp.Response.ResponseCode,
       'revoked remember token must not rehydrate a session');
   finally
+    LHttp.Free;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.UndoRefreshesStepFormFromField;
+var
+  LHttp: TIdHTTP;
+  LCookies: TIdCookieManager;
+  LBody: TStringList;
+  LResp: string;
+  LLastStepId, LStepTo20Id: Int64;
+
+  procedure PostForm(const APath: string; AFields: TStrings;
+    AExpectedStatus: Integer; out AResponse: string);
+  begin
+    LHttp.HandleRedirects := False;
+    try
+      AResponse := LHttp.Post(FBaseUrl + APath, AFields);
+    except
+      on E: Exception do
+        AResponse := E.Message;
+    end;
+    if AExpectedStatus <> 0 then
+      Assert.AreEqual(AExpectedStatus, LHttp.ResponseCode,
+        Format('Unexpected status for POST %s: body=%s', [APath, AResponse]));
+  end;
+
+  procedure LogStep(AToSection: Integer; var ALastStepId: Int64);
+  var
+    LForm: TStringList;
+    LStepResp: string;
+  begin
+    LForm := TStringList.Create;
+    try
+      LForm.Add('last_step_id=' + IntToStr(ALastStepId));
+      LForm.Add('to_section=' + IntToStr(AToSection));
+      LForm.Add('note=');
+      PostForm('/adventures/1/steps', LForm, 200, LStepResp);
+      ALastStepId := ExtractHiddenInt(LStepResp, 'last_step_id');
+    finally
+      LForm.Free;
+    end;
+  end;
+
+begin
+  LHttp := TIdHTTP.Create(nil);
+  LCookies := TIdCookieManager.Create(LHttp);
+  try
+    LHttp.CookieManager := LCookies;
+    LHttp.AllowCookies := True;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions +
+      [hoNoProtocolErrorException, hoWantProtocolErrorContent];
+
+    // Signup + create adventure.
+    LBody := TStringList.Create;
+    try
+      LBody.Add('username=alice');
+      LBody.Add('password=secret123');
+      LHttp.Post(FBaseUrl + '/signup', LBody);
+    finally
+      LBody.Free;
+    end;
+    LBody := TStringList.Create;
+    try
+      LBody.Add('book_id=1');
+      LBody.Add('title=Undo From-Field Test');
+      LHttp.Post(FBaseUrl + '/adventures', LBody);
+    finally
+      LBody.Free;
+    end;
+
+    // Two moves: -> 10, then 10 -> 20. The second move is the one we undo.
+    LLastStepId := ExtractHiddenInt(
+      LHttp.Get(FBaseUrl + '/adventures/1'), 'last_step_id');
+    LogStep(10, LLastStepId);
+    LogStep(20, LLastStepId);
+    LStepTo20Id := LLastStepId;
+
+    // Undo the latest step. Indy needs a (here empty) body for the POST.
+    LBody := TStringList.Create;
+    try
+      LBody.Add('');
+      PostForm('/adventures/1/steps/' + IntToStr(LStepTo20Id) + '/undo',
+        LBody, 200, LResp);
+    finally
+      LBody.Free;
+    end;
+
+    // The response must carry the step form as an out-of-band swap so the
+    // "from" field updates live, rolled back to the prior destination (10).
+    Assert.IsTrue(LResp.Contains('hx-swap-oob'),
+      'undo response should swap the step form out-of-band. Body: ' + LResp);
+    Assert.IsTrue(LResp.Contains('name="from_section" value="10"'),
+      'step form "from" field should roll back to section 10. Body: ' + LResp);
+  finally
+    LCookies.Free;
     LHttp.Free;
   end;
 end;

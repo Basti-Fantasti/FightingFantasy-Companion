@@ -1,5 +1,5 @@
 <form id="step-form" hx-post="/adventures/{{:adventure.id}}/steps"
-      hx-target="this" hx-swap="outerHTML" class="box ff-charsheet">
+      hx-target="this" hx-swap="outerHTML" class="box ff-charsheet"{{if oob}} hx-swap-oob="true"{{endif}}>
   <input type="hidden" name="last_step_id" value="{{:adventure.last_step_id}}">
   <div class="field is-grouped">
     <div class="control">

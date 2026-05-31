@@ -370,6 +370,7 @@ var
   LSpellCasts: TDictionary<Int64, TArray<string>>;
   LRespondedNotFound: Boolean;
   LCurrentLang: string;
+  LCurrentSection: Integer;
 begin
   RequireLogin;
   LRespondedNotFound := False;
@@ -446,6 +447,9 @@ begin
   LStateSvc := TAdventureStateService.Create(CMainConnection);
   try
     LSpellCasts := LStateSvc.GetSpellCastsByStep(AAdvId, LCurrentLang);
+    // Resolve the rolled-back/redone current section so the step form's "from"
+    // field can be refreshed alongside the timeline.
+    LCurrentSection := LStateSvc.GetCurrentSection(AAdvId);
   finally
     LStateSvc.Free;
   end;
@@ -456,10 +460,14 @@ begin
   finally
     LSpellCasts.Free;
   end;
+  ViewData['current_section'] := IntToStr(LCurrentSection);
+  // Render the step form as an out-of-band swap so its "from" field updates
+  // live: undo/redo target #timeline-area, but the form lives outside it.
+  ViewData['oob'] := True;
 
   Context.Response.SetCustomHeader('HX-Trigger', CTriggerGraphOnly);
 
-  Render(RenderView('partials/_timeline'));
+  Render(RenderView('partials/_timeline') + RenderView('partials/_step_form'));
 end;
 
 end.

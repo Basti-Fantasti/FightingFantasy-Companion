@@ -34,6 +34,8 @@ type
     [Test] procedure UndoneStepStatChangesExcluded;
     [Test] procedure MultipleStatDefsTrackedIndependently;
     [Test] procedure GetSpellSnapshot_GroupsAndLocalizesAvailableAndConsumed;
+    [Test] procedure UndoneLatestStepRollsBackCurrentSection;
+    [Test] procedure UndoneAllStepsCurrentSectionIsZero;
   end;
 
 implementation
@@ -296,6 +298,85 @@ begin
     end;
   finally
     TDbHelper.Drop(LConn);
+  end;
+end;
+
+/// <summary>
+///   Undoing the most recent step must roll the current section back to the
+///   previous step's destination. The current section is derived from the
+///   latest non-undone step, not from adventures.last_step_id (which still
+///   points at the soft-undone row until a redo or a fresh LogStep).
+/// </summary>
+procedure TAdventureStateServiceTests.UndoneLatestStepRollsBackCurrentSection;
+var
+  LFx: TFixture;
+  LSteps: TStepsRepo;
+  LAdvs: TAdventuresRepo;
+  LSvc: TAdventureStateService;
+  LStep1Id, LStep2Id: Int64;
+begin
+  LFx := MakeFixture;
+  LSteps := TStepsRepo.Create(LFx.Db);
+  LAdvs := TAdventuresRepo.Create(LFx.Db);
+  LSvc := TAdventureStateService.Create(LFx.Db);
+  try
+    // Two moves: 0 -> 10 (seq 1), then 10 -> 20 (seq 2). Mirror the controller
+    // by pointing the adventure's last_step_id at the most recent step.
+    LStep1Id := LSteps.Insert(LFx.AdventureId, 0, 10, '',
+      False, False, False);
+    LStep2Id := LSteps.Insert(LFx.AdventureId, 10, 20, '',
+      False, False, False);
+    LAdvs.SetLastStepId(LFx.AdventureId, LStep2Id);
+
+    Assert.AreEqual(20, LSvc.GetCurrentSection(LFx.AdventureId),
+      'current section is the latest destination before any undo');
+
+    // Undo the latest step: the player is conceptually back at section 10.
+    LSteps.SetUndone(LStep2Id, True);
+
+    Assert.AreEqual(10, LSvc.GetCurrentSection(LFx.AdventureId),
+      'undoing the latest step rolls current section back to section 10');
+
+    // Silence "value assigned but never used" on the first step id.
+    Assert.IsTrue(LStep1Id > 0, 'first step persisted');
+  finally
+    LSvc.Free;
+    LAdvs.Free;
+    LSteps.Free;
+    TDbHelper.Drop(LFx.Db);
+  end;
+end;
+
+/// <summary>
+///   When every recorded step is undone the adventure has no current position,
+///   so GetCurrentSection returns 0 even though last_step_id still references a
+///   soft-undone row.
+/// </summary>
+procedure TAdventureStateServiceTests.UndoneAllStepsCurrentSectionIsZero;
+var
+  LFx: TFixture;
+  LSteps: TStepsRepo;
+  LAdvs: TAdventuresRepo;
+  LSvc: TAdventureStateService;
+  LStepId: Int64;
+begin
+  LFx := MakeFixture;
+  LSteps := TStepsRepo.Create(LFx.Db);
+  LAdvs := TAdventuresRepo.Create(LFx.Db);
+  LSvc := TAdventureStateService.Create(LFx.Db);
+  try
+    LStepId := LSteps.Insert(LFx.AdventureId, 0, 10, '',
+      False, False, False);
+    LAdvs.SetLastStepId(LFx.AdventureId, LStepId);
+    LSteps.SetUndone(LStepId, True);
+
+    Assert.AreEqual(0, LSvc.GetCurrentSection(LFx.AdventureId),
+      'with no surviving step the current section is 0');
+  finally
+    LSvc.Free;
+    LAdvs.Free;
+    LSteps.Free;
+    TDbHelper.Drop(LFx.Db);
   end;
 end;
 
