@@ -28,6 +28,10 @@ type
   /// <summary>Raised when a rename collides with an existing item name.</summary>
   EItemNameTaken = class(Exception);
 
+  /// <summary>Raised when GetById is called with an id that does not exist
+  ///   in the adventure (a programming-error guard).</summary>
+  EInventoryItemNotFound = class(Exception);
+
   /// <summary>One inventory_items row.</summary>
   TInventoryItemRow = record
     Id: Int64;
@@ -83,21 +87,15 @@ function TInventoryItemsRepo.FindOrCreate(AAdvId: Int64;
   const AName: string): Int64;
 var
   LC: TFDConnection;
-  LQ: TFDQuery;
 begin
   LC := NewConn(FConn);
-  LQ := TFDQuery.Create(nil);
   try
-    LQ.Connection := LC;
-    LQ.Open('SELECT id FROM inventory_items ' +
-      'WHERE adventure_id=:a AND name=:n COLLATE NOCASE', [AAdvId, AName]);
-    if not LQ.Eof then
-      Exit(LQ.FieldByName('id').AsLargeInt);
-    LC.ExecSQL('INSERT INTO inventory_items(adventure_id, name) ' +
+    LC.ExecSQL('INSERT OR IGNORE INTO inventory_items(adventure_id, name) ' +
       'VALUES (:a, :n)', [AAdvId, AName]);
-    Result := LC.ExecSQLScalar('SELECT last_insert_rowid()');
+    Result := LC.ExecSQLScalar(
+      'SELECT id FROM inventory_items ' +
+      'WHERE adventure_id=:a AND name=:n COLLATE NOCASE', [AAdvId, AName]);
   finally
-    LQ.Free;
     LC.Free;
   end;
 end;
@@ -114,7 +112,7 @@ begin
     LQ.Open('SELECT id, adventure_id, name, description FROM inventory_items ' +
       'WHERE id=:i AND adventure_id=:a', [AItemId, AAdvId]);
     if LQ.Eof then
-      raise EItemNameTaken.Create('inventory item not found'); // misuse guard
+      raise EInventoryItemNotFound.Create('inventory item not found');
     Result.Id          := LQ.FieldByName('id').AsLargeInt;
     Result.AdventureId := LQ.FieldByName('adventure_id').AsLargeInt;
     Result.Name        := LQ.FieldByName('name').AsString;

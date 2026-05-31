@@ -20,6 +20,7 @@ type
   TInventoryItemsRepoTests = class
   public
     [Test] procedure FindOrCreateMergesCaseInsensitively;
+    [Test] procedure GetByIdMissingRaisesNotFound;
     [Test] procedure RenameChangesNameInPlace;
     [Test] procedure RenameToExistingNameRaisesItemNameTaken;
     [Test] procedure SetDescriptionRoundTrips;
@@ -62,6 +63,22 @@ begin
     LId2 := LRepo.FindOrCreate(LAdvId, 'sword');
     Assert.AreEqual<Int64>(LId1, LId2,
       'same name (case-insensitive) must return the same item id');
+  finally
+    LRepo.Free; TDbHelper.Drop(LDb);
+  end;
+end;
+
+procedure TInventoryItemsRepoTests.GetByIdMissingRaisesNotFound;
+var
+  LDb: string; LRepo: TInventoryItemsRepo; LAdvId: Int64;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LRepo := TInventoryItemsRepo.Create(LDb);
+  try
+    LAdvId := MakeAdventure(LDb);
+    Assert.WillRaise(
+      procedure begin LRepo.GetById(LAdvId, 999999); end,
+      EInventoryItemNotFound);
   finally
     LRepo.Free; TDbHelper.Drop(LDb);
   end;
