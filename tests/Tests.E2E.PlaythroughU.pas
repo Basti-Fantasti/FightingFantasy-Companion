@@ -47,7 +47,8 @@ unit Tests.E2E.PlaythroughU;
 interface
 
 uses
-  DUnitX.TestFramework;
+  DUnitX.TestFramework,
+  System.Classes;
 
 type
   /// <summary>
@@ -74,6 +75,11 @@ type
     procedure StopServer;
     /// <summary>Extracts the integer value of a named hidden input field.</summary>
     function ExtractHiddenInt(const AHtml, AFieldName: string): Int64;
+    /// <summary>
+    ///   Returns the value of the named Set-Cookie from a response header list,
+    ///   or '' when absent. Parses up to the first ';'.
+    /// </summary>
+    function ExtractSetCookie(AHeaders: TStrings; const AName: string): string;
   public
     [Setup] procedure SetUp;
     [TearDown] procedure TearDown;
@@ -90,12 +96,28 @@ type
     ///   consumed count returns to zero).
     /// </summary>
     [Test] procedure UndoStep_RevivesCastSpells;
+    /// <summary>
+    ///   After signup, a request carrying only the ff_remember cookie (no
+    ///   session cookie) is rehydrated: a protected route returns 200, not a
+    ///   redirect to /login.
+    /// </summary>
+    [Test] procedure RememberCookieRehydratesSession;
+    /// <summary>
+    ///   A request with a forged ff_remember cookie and no session is treated
+    ///   as anonymous: the protected route 302-redirects to /login.
+    /// </summary>
+    [Test] procedure ForgedRememberCookieRedirectsToLogin;
+    /// <summary>
+    ///   An anonymous full-page request to a protected route redirects to
+    ///   /login with expired=1 and a next pointing back at the page.
+    /// </summary>
+    [Test] procedure AnonymousProtectedRequestRedirectsWithNext;
   end;
 
 implementation
 
 uses
-  System.SysUtils, System.IOUtils, System.Classes, System.NetEncoding,
+  System.SysUtils, System.IOUtils, System.NetEncoding,
   System.RegularExpressions,
   Winapi.Windows,
   Web.HTTPApp, Web.WebReq, Web.WebBroker,
@@ -645,6 +667,107 @@ begin
     finally
       LAS.Free;
     end;
+  finally
+    LHttp.Free;
+  end;
+end;
+
+function TPlaythroughE2ETests.ExtractSetCookie(AHeaders: TStrings;
+  const AName: string): string;
+var
+  I, LSemi: Integer;
+  LLine, LPrefix, LVal: string;
+begin
+  Result := '';
+  LPrefix := AName + '=';
+  for I := 0 to AHeaders.Count - 1 do
+  begin
+    LLine := AHeaders[I];
+    // Headers come as 'Set-Cookie: ff_remember=abc; Path=/; ...'
+    if LLine.StartsWith('Set-Cookie:', True) then
+      LLine := Trim(Copy(LLine, Length('Set-Cookie:') + 1, MaxInt));
+    if LLine.StartsWith(LPrefix, True) then
+    begin
+      LVal := Copy(LLine, Length(LPrefix) + 1, MaxInt);
+      LSemi := Pos(';', LVal);
+      if LSemi > 0 then
+        LVal := Copy(LVal, 1, LSemi - 1);
+      Exit(Trim(LVal));
+    end;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.RememberCookieRehydratesSession;
+var
+  LHttp: TIdHTTP;
+  LForm: TStringList;
+  LToken: string;
+begin
+  // 1) Sign up (sets ff_remember on the 302 response). Cookie manager off so
+  //    we read the Set-Cookie header directly and control cookies ourselves.
+  LHttp := TIdHTTP.Create(nil);
+  LForm := TStringList.Create;
+  try
+    LHttp.AllowCookies := False;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException];
+    LForm.Add('username=remember_alice');
+    LForm.Add('password=secret123');
+    LHttp.Post(FBaseUrl + '/signup', LForm);
+    Assert.AreEqual(302, LHttp.Response.ResponseCode, 'signup should redirect');
+    LToken := ExtractSetCookie(LHttp.Response.RawHeaders, 'ff_remember');
+    Assert.IsTrue(LToken <> '', 'ff_remember cookie not set on signup');
+  finally
+    LForm.Free;
+    LHttp.Free;
+  end;
+
+  // 2) New client carrying ONLY the remember cookie (no session cookie).
+  LHttp := TIdHTTP.Create(nil);
+  try
+    LHttp.AllowCookies := False;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException];
+    LHttp.Request.CustomHeaders.AddValue('Cookie', 'ff_remember=' + LToken);
+    LHttp.Get(FBaseUrl + '/');
+    Assert.AreEqual(200, LHttp.Response.ResponseCode,
+      'protected route should be served after rehydration, not redirected');
+  finally
+    LHttp.Free;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.ForgedRememberCookieRedirectsToLogin;
+var
+  LHttp: TIdHTTP;
+begin
+  LHttp := TIdHTTP.Create(nil);
+  try
+    LHttp.AllowCookies := False;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException];
+    LHttp.Request.CustomHeaders.AddValue('Cookie', 'ff_remember=deadbeefnotreal');
+    LHttp.Get(FBaseUrl + '/');
+    Assert.AreEqual(302, LHttp.Response.ResponseCode);
+    Assert.Contains(LHttp.Response.Location, '/login');
+  finally
+    LHttp.Free;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.AnonymousProtectedRequestRedirectsWithNext;
+var
+  LHttp: TIdHTTP;
+begin
+  LHttp := TIdHTTP.Create(nil);
+  try
+    LHttp.AllowCookies := False;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException];
+    LHttp.Get(FBaseUrl + '/adventures/1');
+    Assert.AreEqual(302, LHttp.Response.ResponseCode);
+    Assert.Contains(LHttp.Response.Location, 'expired=1');
+    Assert.Contains(LHttp.Response.Location, 'next=');
   finally
     LHttp.Free;
   end;
