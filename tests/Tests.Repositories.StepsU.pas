@@ -281,7 +281,7 @@ procedure TStepsRepoTests.PagedReturnsNewestFirstSlice;
 var
   LDb: string;
   LSteps: TStepsRepo;
-  LAid: Int64;
+  LAid, LId4: Int64;
   LPage1, LPage2: TArray<TStep>;
 begin
   LDb := TDbHelper.NewMemoryDb;
@@ -291,7 +291,7 @@ begin
     LSteps.Insert(LAid, 0,  10, '', False, False, False); // seq 1
     LSteps.Insert(LAid, 10, 20, '', False, False, False); // seq 2
     LSteps.Insert(LAid, 20, 30, '', False, False, False); // seq 3
-    LSteps.Insert(LAid, 30, 40, '', False, False, False); // seq 4
+    LId4 := LSteps.Insert(LAid, 30, 40, '', False, False, False); // seq 4
     LSteps.Insert(LAid, 40, 50, '', False, False, False); // seq 5
 
     LPage1 := LSteps.ListByAdventurePaged(LAid, True, 2, 0);
@@ -307,6 +307,12 @@ begin
     // Out-of-range offset yields an empty slice.
     Assert.AreEqual<Integer>(0,
       Length(LSteps.ListByAdventurePaged(LAid, True, 2, 99)));
+
+    // Exclude-undone path: hiding one row shrinks the slice.
+    LSteps.SetUndone(LId4, True);
+    Assert.AreEqual<Integer>(2,
+      Length(LSteps.ListByAdventurePaged(LAid, False, 2, 0)),
+      'exclude-undone returns seq 5 and seq 3 (seq 4 hidden)');
   finally
     LSteps.Free;
     TDbHelper.Drop(LDb);
@@ -323,6 +329,8 @@ begin
   LSteps := TStepsRepo.Create(LDb);
   try
     MakeAdventure(LDb, LAid);
+    Assert.AreEqual<Integer>(0, LSteps.CountByAdventure(LAid, True),
+      'fresh adventure has no steps');
     LSteps.Insert(LAid, 0, 10, '', False, False, False);
     LId2 := LSteps.Insert(LAid, 10, 20, '', False, False, False);
     LSteps.Insert(LAid, 20, 30, '', False, False, False);

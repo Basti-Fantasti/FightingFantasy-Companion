@@ -313,6 +313,10 @@ var
   LSql: string;
 begin
   Result := nil;
+  // A non-positive limit would make SQLite's LIMIT -1 return every row; guard
+  // it so callers can never accidentally bypass pagination.
+  if ALimit <= 0 then
+    Exit;
   LC := NewConn(FConn);
   LQ := TFDQuery.Create(nil);
   try
