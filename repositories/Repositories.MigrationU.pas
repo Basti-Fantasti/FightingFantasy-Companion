@@ -10,7 +10,7 @@
   Description:
     Defines TMigrationRunner: idempotent CREATE TABLE / CREATE INDEX execution
     against a named FireDAC connection, plus factory helpers for file-backed
-    and in-memory SQLite connection definitions. The schema covers all eleven
+    and in-memory SQLite connection definitions. The schema covers all twelve
     tables from the FFCompanion design spec (§5).
 
     PRAGMA foreign_keys is enabled per connection inside RunOnConnection.
@@ -252,7 +252,10 @@ begin
     while not LQ.Eof do
     begin
       if SameText(LQ.FieldByName('name').AsString, 'item_id') then
+      begin
         LHasColumn := True;
+        Break;
+      end;
       LQ.Next;
     end;
   finally
@@ -263,7 +266,8 @@ begin
     AConn.ExecSQL('ALTER TABLE inventory_events ' +
       'ADD COLUMN item_id INTEGER REFERENCES inventory_items(id)');
 
-  // Create missing item rows (UNIQUE NOCASE makes this collapse case variants).
+  // INSERT OR IGNORE lets the UNIQUE(adventure_id, name COLLATE NOCASE)
+  // constraint deduplicate case variants; one row per (adventure, canonical name).
   AConn.ExecSQL(
     'INSERT OR IGNORE INTO inventory_items(adventure_id, name) ' +
     'SELECT DISTINCT s.adventure_id, e.item_name ' +
