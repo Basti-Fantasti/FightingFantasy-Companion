@@ -39,6 +39,8 @@ type
     [Test] procedure FirstStepHasNullFromSection;
     [Test] procedure InsertSetup_CreatesKindSetupStepWithNullToSection;
     [Test] procedure NormalInsert_StillProducesKindNormal;
+    [Test] procedure PagedReturnsNewestFirstSlice;
+    [Test] procedure CountByAdventureCountsRows;
   end;
 
 implementation
@@ -272,6 +274,70 @@ begin
     end;
   finally
     TDbHelper.Drop(LConn);
+  end;
+end;
+
+procedure TStepsRepoTests.PagedReturnsNewestFirstSlice;
+var
+  LDb: string;
+  LSteps: TStepsRepo;
+  LAid: Int64;
+  LPage1, LPage2: TArray<TStep>;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LSteps := TStepsRepo.Create(LDb);
+  try
+    MakeAdventure(LDb, LAid);
+    LSteps.Insert(LAid, 0,  10, '', False, False, False); // seq 1
+    LSteps.Insert(LAid, 10, 20, '', False, False, False); // seq 2
+    LSteps.Insert(LAid, 20, 30, '', False, False, False); // seq 3
+    LSteps.Insert(LAid, 30, 40, '', False, False, False); // seq 4
+    LSteps.Insert(LAid, 40, 50, '', False, False, False); // seq 5
+
+    LPage1 := LSteps.ListByAdventurePaged(LAid, True, 2, 0);
+    Assert.AreEqual<Integer>(2, Length(LPage1), 'page 1 size');
+    Assert.AreEqual<Integer>(5, LPage1[0].Seq, 'newest first');
+    Assert.AreEqual<Integer>(4, LPage1[1].Seq);
+
+    LPage2 := LSteps.ListByAdventurePaged(LAid, True, 2, 2);
+    Assert.AreEqual<Integer>(2, Length(LPage2), 'page 2 size');
+    Assert.AreEqual<Integer>(3, LPage2[0].Seq);
+    Assert.AreEqual<Integer>(2, LPage2[1].Seq);
+
+    // Out-of-range offset yields an empty slice.
+    Assert.AreEqual<Integer>(0,
+      Length(LSteps.ListByAdventurePaged(LAid, True, 2, 99)));
+  finally
+    LSteps.Free;
+    TDbHelper.Drop(LDb);
+  end;
+end;
+
+procedure TStepsRepoTests.CountByAdventureCountsRows;
+var
+  LDb: string;
+  LSteps: TStepsRepo;
+  LAid, LId2: Int64;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LSteps := TStepsRepo.Create(LDb);
+  try
+    MakeAdventure(LDb, LAid);
+    LSteps.Insert(LAid, 0, 10, '', False, False, False);
+    LId2 := LSteps.Insert(LAid, 10, 20, '', False, False, False);
+    LSteps.Insert(LAid, 20, 30, '', False, False, False);
+
+    Assert.AreEqual<Integer>(3, LSteps.CountByAdventure(LAid, True),
+      'all rows');
+
+    LSteps.SetUndone(LId2, True);
+    Assert.AreEqual<Integer>(3, LSteps.CountByAdventure(LAid, True),
+      'include-undone unchanged');
+    Assert.AreEqual<Integer>(2, LSteps.CountByAdventure(LAid, False),
+      'exclude-undone drops the soft-deleted row');
+  finally
+    LSteps.Free;
+    TDbHelper.Drop(LDb);
   end;
 end;
 

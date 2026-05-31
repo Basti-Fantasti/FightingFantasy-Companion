@@ -101,6 +101,22 @@ type
     /// <exception cref="EStepNotFound">When no row matches.</exception>
     function GetById(AStepId: Int64): TStep;
 
+    /// <summary>
+    ///   Returns a newest-first (seq DESC) page of steps for an adventure,
+    ///   using SQL LIMIT/OFFSET. Excludes soft-undone rows when AIncludeUndone
+    ///   is False. Used by the paginated timeline.
+    /// </summary>
+    function ListByAdventurePaged(AAdventureId: Int64; AIncludeUndone: Boolean;
+      ALimit, AOffset: Integer): TArray<TStep>;
+
+    /// <summary>
+    ///   Returns the total number of steps for an adventure, so the timeline
+    ///   can decide whether a "load more" control is needed. Excludes
+    ///   soft-undone rows when AIncludeUndone is False.
+    /// </summary>
+    function CountByAdventure(AAdventureId: Int64;
+      AIncludeUndone: Boolean): Integer;
+
     /// <summary>Inserts a synthetic kind='setup' step with NULL to_section
     /// and seq=1. Used by the adventure-create transaction to host starting
     /// inventory and initial stat snapshots.</summary>
@@ -284,6 +300,56 @@ begin
     end;
   finally
     LQ.Free;
+    LC.Free;
+  end;
+end;
+
+function TStepsRepo.ListByAdventurePaged(AAdventureId: Int64;
+  AIncludeUndone: Boolean; ALimit, AOffset: Integer): TArray<TStep>;
+var
+  LC: TFDConnection;
+  LQ: TFDQuery;
+  LStep: TStep;
+  LSql: string;
+begin
+  Result := nil;
+  LC := NewConn(FConn);
+  LQ := TFDQuery.Create(nil);
+  try
+    LQ.Connection := LC;
+    LSql :=
+      'SELECT id, adventure_id, seq, from_section, to_section, kind, note, ' +
+      'flag_fight, flag_item, flag_stat, undone, created_at ' +
+      'FROM steps WHERE adventure_id=:a';
+    if not AIncludeUndone then
+      LSql := LSql + ' AND undone=0';
+    LSql := LSql + ' ORDER BY seq DESC LIMIT :l OFFSET :o';
+    LQ.Open(LSql, [AAdventureId, ALimit, AOffset]);
+    while not LQ.Eof do
+    begin
+      ReadStepRow(LQ, LStep);
+      Result := Result + [LStep];
+      LQ.Next;
+    end;
+  finally
+    LQ.Free;
+    LC.Free;
+  end;
+end;
+
+function TStepsRepo.CountByAdventure(AAdventureId: Int64;
+  AIncludeUndone: Boolean): Integer;
+var
+  LC: TFDConnection;
+  LSql: string;
+begin
+  LC := NewConn(FConn);
+  try
+    LSql := 'SELECT COUNT(*) FROM steps WHERE adventure_id=:a';
+    if not AIncludeUndone then
+      LSql := LSql + ' AND undone=0';
+    Result := LC.ExecSQLScalar(LSql, [AAdventureId]);
+  finally
     LC.Free;
   end;
 end;
