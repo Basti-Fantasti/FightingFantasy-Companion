@@ -5,6 +5,23 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-05-31
+
+### Added
+- Persistent "remember me" login. You stay signed in across server restarts, redeploys, and browser restarts for up to 30 days of inactivity. A long-lived token is stored server-side (only its SHA-256 hash is persisted, in the `sessions` table) and carried in a secure `ff_remember` cookie (HttpOnly, SameSite=Lax, Secure behind an HTTPS proxy). The session is transparently re-established on the next request, and the token rotates on each top-level navigation for a sliding 30-day window.
+- Graceful session expiry. When a session ends, you are redirected to the login page with a localized "session expired" notice (DE/EN) and returned to the page you were on after signing back in, via a safe `next` redirect that is whitelisted against open-redirect and injection.
+- Expired remember-me tokens are purged on startup, and logging out now revokes the token server-side and clears the cookie.
+- Inventory items now have a stable identity and an optional, player-authored description. Items are stored in a new `inventory_items` table (existing inventory is migrated automatically), so renaming an item or editing its description no longer rewrites your playthrough history.
+- Add and edit inventory items through modals, mirroring the stat editor: a "+ Gegenstand" button opens an add dialog (name, quantity, description); clicking an item opens a dialog to view/edit its description, fix a typo in its name, adjust the quantity, or remove it.
+
+### Changed
+- Reworked the inventory panel: the inline add form and the inline delete button were replaced by the item modals above. Deleting an item now happens from the item dialog.
+
+### Fixed
+- Opening a deep link such as `/adventures/1` with an expired session showed a "cannot be loaded" / not-found error instead of redirecting to login. The auth gate now aborts the action and issues a proper redirect (302 for browsers, `HX-Redirect` for HTMX requests).
+- Undoing the most recent step now rolls the "from" section of the next move back to the previous destination (it previously stayed on the undone section), and the step form updates live without a page reload.
+- Adding an inventory item no longer requires a page refresh to take effect; item creation runs through a modal that refreshes the panel in place.
+
 ## [0.1.1] - 2026-05-29
 
 ### Fixed
