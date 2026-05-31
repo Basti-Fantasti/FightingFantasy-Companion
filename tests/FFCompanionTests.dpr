@@ -84,7 +84,8 @@ uses
   Models.DiceRollU in '..\models\Models.DiceRollU.pas',
   Repositories.DiceRollsU in '..\repositories\Repositories.DiceRollsU.pas',
   WebModuleU in '..\webmodule\WebModuleU.pas' {FFWebModule: TWebModule},
-  Tests.E2E.PlaythroughU in 'Tests.E2E.PlaythroughU.pas';
+  Tests.E2E.PlaythroughU in 'Tests.E2E.PlaythroughU.pas',
+  Tests.SafeRedirectU in 'Tests.SafeRedirectU.pas';
 
 var
   LRunner: ITestRunner;
