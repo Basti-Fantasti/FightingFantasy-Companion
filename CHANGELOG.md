@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.0] - 2026-05-31
 
 ### Added
+- App version is now shown in the page footer, sourced from a single `APP_VERSION` constant in `TAppConfig`. On release, bump that constant, the `## [x.y.z]` heading in this file, and `IMAGE_TAG` in `docker/.env` together.
+- Play-page timeline is now paginated: entries are shown newest-first with a "Load more" button and a 10/20/50 page-size selector. The chosen page size is persisted in `localStorage` and restored on the next visit.
 - Persistent "remember me" login. You stay signed in across server restarts, redeploys, and browser restarts for up to 30 days of inactivity. A long-lived token is stored server-side (only its SHA-256 hash is persisted, in the `sessions` table) and carried in a secure `ff_remember` cookie (HttpOnly, SameSite=Lax, Secure behind an HTTPS proxy). The session is transparently re-established on the next request, and the token rotates on each top-level navigation for a sliding 30-day window.
 - Graceful session expiry. When a session ends, you are redirected to the login page with a localized "session expired" notice (DE/EN) and returned to the page you were on after signing back in, via a safe `next` redirect that is whitelisted against open-redirect and injection.
 - Expired remember-me tokens are purged on startup, and logging out now revokes the token server-side and clears the cookie.
