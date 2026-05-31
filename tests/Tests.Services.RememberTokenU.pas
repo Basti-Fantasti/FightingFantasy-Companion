@@ -31,6 +31,8 @@ type
     [Test] procedure RenewRotatesAndInvalidatesOld;
     [Test] procedure RevokeDeletesToken;
     [Test] procedure PurgeRemovesExpired;
+    [Test] procedure RenewOnInvalidTokenReturnsEmpty;
+    [Test] procedure ResolveRejectsEmptyToken;
   end;
 
 implementation
@@ -187,6 +189,37 @@ begin
     Assert.AreEqual(1, LSvc.PurgeExpired);
   finally
     LRepo.Free;
+    LSvc.Free;
+    TDbHelper.Drop(LDb);
+  end;
+end;
+
+procedure TRememberTokenServiceTests.RenewOnInvalidTokenReturnsEmpty;
+var
+  LSvc: TRememberTokenService;
+  LDb: string;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LSvc := TRememberTokenService.Create(LDb);
+  try
+    Assert.AreEqual('', LSvc.Renew('not-a-real-token'));
+  finally
+    LSvc.Free;
+    TDbHelper.Drop(LDb);
+  end;
+end;
+
+procedure TRememberTokenServiceTests.ResolveRejectsEmptyToken;
+var
+  LSvc: TRememberTokenService;
+  LUid: Int64;
+  LDb: string;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LSvc := TRememberTokenService.Create(LDb);
+  try
+    Assert.IsFalse(LSvc.Resolve('', LUid));
+  finally
     LSvc.Free;
     TDbHelper.Drop(LDb);
   end;

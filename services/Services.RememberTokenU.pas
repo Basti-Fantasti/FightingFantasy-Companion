@@ -25,7 +25,13 @@ unit Services.RememberTokenU;
 
 interface
 
+uses
+  System.SysUtils;
+
 type
+  /// <summary>Raised when the platform CSPRNG cannot produce random bytes.</summary>
+  ERememberTokenError = class(Exception);
+
   /// <summary>
   ///   Coordinates persistent remember-me tokens against the sessions table.
   /// </summary>
@@ -70,16 +76,12 @@ type
 implementation
 
 uses
-  System.SysUtils, System.Classes, System.DateUtils, System.Hash,
+  System.Classes, System.DateUtils, System.Hash,
   Repositories.SessionsU, Models.SessionU;
 
 const
   TOKEN_TTL_DAYS = 30;
   TOKEN_BYTES    = 32;   // 256-bit token
-
-type
-  /// <summary>Raised when the platform CSPRNG cannot produce random bytes.</summary>
-  ERememberTokenError = class(Exception);
 
 {$IF Defined(MSWINDOWS)}
 const
@@ -181,6 +183,10 @@ begin
   end;
 end;
 
+// Non-atomic by design: Resolve -> Revoke -> Issue run as separate statements.
+// If Issue raises after Revoke succeeds, the old token is already deleted and
+// '' is returned; callers must treat '' as a soft session expiry (redirect to
+// login), not as an error.
 function TRememberTokenService.Renew(const ARawToken: string): string;
 var
   LUserId: Int64;
