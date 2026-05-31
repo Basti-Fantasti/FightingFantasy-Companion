@@ -9,11 +9,10 @@
 
   Description:
     Defines TInventoryController, mounted under /adventures/:adv_id/inventory.
-    Seven actions back the panel, item modals, and metadata edits:
+    Six actions back the panel, item modals, and metadata edits:
 
       POST /adventures/:id/inventory                        - PostEvent (commit)
-      GET  /adventures/:id/inventory/:item/modal            - GetModal  (open editor)
-      POST /adventures/:id/inventory/preview                - PostPreview (re-render)
+      POST /adventures/:id/inventory/preview                - PostPreview (qty sub-fragment)
       GET  /adventures/:id/inventory/items/:id/modal        - GetItemModal (item detail modal)
       GET  /adventures/:id/inventory/add/modal              - GetAddModal (add-item modal)
       POST /adventures/:id/inventory/items/:id/rename       - PostRename (metadata)
@@ -27,20 +26,14 @@
     the response is the refreshed _inventory_panel.html fragment paired with
     an HX-Trigger that closes any open modal and refreshes the graph tab.
 
-    GetModal resolves a URL-encoded item name to its current quantity through
-    TAdventureStateService.GetCurrentInventory and renders the inventory-
-    flavoured value-modal partial seeded with that quantity.
+    GetItemModal loads an item by id, resolves its current quantity through
+    TAdventureStateService.GetCurrentInventory, and renders the consolidated
+    _item_modal partial combining rename, description, and quantity editing.
 
     PostPreview is stateless — same +/- math as the stats preview — and never
-    touches the database. The original / working / delta values round-trip as
-    form fields so the user can poke at +/- buttons without DB chatter.
-
-    Refactor decision: rather than generalising _value_modal.html into an
-    extra_hidden array shape (which would also require refactoring the stats
-    controller and template), we duplicated the partial as
-    _value_modal_inventory.html. The two files differ only in the hidden form
-    fields posted by the Confirm button and the hx-target of the surrounding
-    form. Consolidation can happen later when a third caller appears.
+    touches the database. It renders the _item_qty sub-fragment only, so an
+    in-progress description edit in the modal is never discarded by a ± click.
+    The original / working / delta values round-trip as form fields.
 
   Dependencies:
     - DMVCFramework (MVCFramework, MVCFramework.Commons)
@@ -102,25 +95,16 @@ type
       [MVCFromContentField('last_step_id', '')] ALastStepRaw: string);
 
     /// <summary>
-    ///   Returns the value-edit modal fragment seeded with the current
-    ///   quantity of the requested item. ItemEnc is the URL-encoded item
-    ///   name as embedded in the panel buttons.
-    /// </summary>
-    [MVCPath('/($ItemEnc)/modal')]
-    [MVCHTTPMethod([httpGET])]
-    [MVCProduces(TMVCMediaType.TEXT_HTML)]
-    procedure GetModal(AdvId: Int64; ItemEnc: string);
-
-    /// <summary>
-    ///   Stateless re-render of the value modal with an updated working
-    ///   quantity and delta display. Computes new_working = working + delta
-    ///   and delta_display from (new_working - original). Never writes.
+    ///   Stateless re-render of the quantity sub-fragment with an updated
+    ///   working quantity and delta display. Computes new_working = working +
+    ///   delta and delta_display from (new_working - original). Never writes.
     /// </summary>
     [MVCPath('/preview')]
     [MVCHTTPMethod([httpPOST])]
     [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure PostPreview(AdvId: Int64;
+      [MVCFromContentField('item_id', '0')] AItemIdRaw: string;
       [MVCFromContentField('item_name', '')] AItemName: string;
       [MVCFromContentField('original', '')] AOriginalRaw: string;
       [MVCFromContentField('working', '')] AWorkingRaw: string;
@@ -243,8 +227,7 @@ begin
         LObj := LInventory.AddObject;
         LObj.L['id']          := LItem.Id;
         LObj.S['name']        := LItem.Name;
-        // Pre-encode the URL slug here so the template stays trivial. The
-        // matching GetModal action URL-decodes the captured segment.
+        // Kept for backwards compatibility; not used by the current panel template.
         LObj.S['name_url']    := TNetEncoding.URL.Encode(LItem.Name);
         LObj.S['description'] := LItem.Description;
         LObj.I['quantity']    := LItem.Quantity;
@@ -382,64 +365,8 @@ begin
   RenderInventoryPanel(LAdv);
 end;
 
-procedure TInventoryController.GetModal(AdvId: Int64; ItemEnc: string);
-var
-  LAdv: TAdventure;
-  LDecodedName: string;
-  LStateSvc: TAdventureStateService;
-  LItems: TList<TInventoryItem>;
-  LItem: TInventoryItem;
-  LQty: Integer;
-  LFound: Boolean;
-begin
-  RequireLogin;
-  if not TryLoadOwnedAdventure(AdvId, LAdv) then
-    Exit;
-
-  LDecodedName := TNetEncoding.URL.Decode(ItemEnc);
-
-  LFound := False;
-  LQty   := 0;
-  LStateSvc := TAdventureStateService.Create(CMainConnection);
-  try
-    LItems := LStateSvc.GetCurrentInventory(LAdv.Id);
-    try
-      for LItem in LItems do
-        if LItem.Name = LDecodedName then
-        begin
-          LQty := LItem.Quantity;
-          LFound := True;
-          Break;
-        end;
-    finally
-      LItems.Free;
-    end;
-  finally
-    LStateSvc.Free;
-  end;
-
-  if not LFound then
-  begin
-    Context.Response.StatusCode := HTTP_STATUS.NotFound;
-    Render(SItemGone);
-    Exit;
-  end;
-
-  ViewData['label']         := LDecodedName;
-  ViewData['item_name']     := LDecodedName;
-  ViewData['working']       := IntToStr(LQty);
-  ViewData['original']      := IntToStr(LQty);
-  ViewData['delta_display'] := #$00B1 + '0';
-  ViewData['reason']        := '';
-  ViewData['preview_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/preview';
-  ViewData['commit_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
-  ViewData['last_step_id']  := IntToStr(LAdv.LastStepId);
-
-  Render(RenderView('partials/_value_modal_inventory'));
-end;
-
 procedure TInventoryController.PostPreview(AdvId: Int64;
-  AItemName, AOriginalRaw, AWorkingRaw, ADeltaRaw, AReason: string);
+  AItemIdRaw, AItemName, AOriginalRaw, AWorkingRaw, ADeltaRaw, AReason: string);
 var
   LAdv: TAdventure;
   LWorking, LDelta, LOriginal, LNewWorking: Integer;
@@ -452,22 +379,19 @@ begin
   LDelta      := StrToIntDef(Trim(ADeltaRaw), 0);
   LOriginal   := StrToIntDef(Trim(AOriginalRaw), 0);
   LNewWorking := LWorking + LDelta;
-  // Quantity floor: never preview a negative running quantity. The modal can
-  // still commit at zero (treated as 'modify' = clear via the folder).
   if LNewWorking < 0 then
     LNewWorking := 0;
 
-  ViewData['label']         := AItemName;
+  ViewData['item_id']       := Trim(AItemIdRaw);
   ViewData['item_name']     := AItemName;
   ViewData['working']       := IntToStr(LNewWorking);
   ViewData['original']      := IntToStr(LOriginal);
   ViewData['delta_display'] := FormatDelta(LNewWorking - LOriginal);
-  ViewData['reason']        := AReason;
-  ViewData['preview_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/preview';
   ViewData['commit_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
+  ViewData['preview_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/preview';
   ViewData['last_step_id']  := IntToStr(LAdv.LastStepId);
 
-  Render(RenderView('partials/_value_modal_inventory'));
+  Render(RenderView('partials/_item_qty'));
 end;
 
 procedure TInventoryController.GetItemModal(AdvId, ItemId: Int64);

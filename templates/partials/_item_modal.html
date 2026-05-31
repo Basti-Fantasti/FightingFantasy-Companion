@@ -1,0 +1,66 @@
+<div class="modal is-active">
+  <div class="modal-background" onclick="document.dispatchEvent(new CustomEvent('close-modal'))"></div>
+  <div class="modal-card">
+    <header class="modal-card-head"><p class="modal-card-title">{{:label}}</p></header>
+    <section class="modal-card-body">
+
+      <!-- Name (rename) -->
+      <form class="field has-addons" hx-post="{{:rename_url}}"
+            hx-target="#inventory-panel" hx-swap="outerHTML">
+        <div class="control is-expanded">
+          <input class="input" name="name" value="{{:item_name}}"
+                 aria-label="{{:l10n.inv_edit_name}}">
+        </div>
+        <div class="control">
+          <button class="button">{{:l10n.inv_save}}</button>
+        </div>
+      </form>
+
+      <!-- Description -->
+      <form class="field" hx-post="{{:descr_url}}"
+            hx-target="#inventory-panel" hx-swap="outerHTML">
+        <label class="label">{{:l10n.inv_description}}</label>
+        <div class="control">
+          <textarea class="textarea" name="description" rows="3">{{:description}}</textarea>
+        </div>
+        <div class="control mt-2">
+          <button class="button is-small">{{:l10n.inv_save}}</button>
+        </div>
+      </form>
+
+      <!-- Quantity sub-fragment (swapped in isolation by the ± preview so an
+           in-progress description edit above is never discarded). The block is
+           duplicated verbatim in _item_qty.html (house style: duplicate small
+           fragments rather than rely on nested includes, which this codebase
+           does not use). -->
+      <div id="item-qty">
+        <div class="field has-text-centered">
+          <label class="label">{{:l10n.lbl_quantity}}</label>
+          <div class="buttons is-centered">
+            <button class="button is-touch ff-numeric" hx-post="{{:preview_url}}" hx-target="#item-qty" hx-swap="outerHTML"
+              hx-vals='{"item_id":"{{:item_id}}","item_name":"{{:item_name}}","original":"{{:original}}","working":"{{:working}}","delta":"-1"}'>&minus;1</button>
+            <input class="input is-large has-text-centered ff-numeric" type="number"
+                   hx-post="{{:preview_url}}" hx-trigger="change" hx-target="#item-qty" hx-swap="outerHTML"
+                   hx-vals='{"item_id":"{{:item_id}}","item_name":"{{:item_name}}","original":"{{:original}}","delta":"0"}'
+                   name="working" value="{{:working}}" style="max-width:6rem">
+            <button class="button is-touch ff-numeric" hx-post="{{:preview_url}}" hx-target="#item-qty" hx-swap="outerHTML"
+              hx-vals='{"item_id":"{{:item_id}}","item_name":"{{:item_name}}","original":"{{:original}}","working":"{{:working}}","delta":"1"}'>+1</button>
+          </div>
+          <p class="has-text-grey is-size-7 ff-numeric">was {{:original}} &bull; &Delta; {{:delta_display}}</p>
+        </div>
+        <div class="field has-text-centered">
+          <form hx-post="{{:commit_url}}" hx-target="#inventory-panel" hx-swap="outerHTML">
+            <input type="hidden" name="kind" value="modify">
+            <input type="hidden" name="item_id" value="{{:item_id}}">
+            <input type="hidden" name="quantity" value="{{:working}}">
+            <input type="hidden" name="last_step_id" value="{{:last_step_id}}">
+            <button class="button is-primary">{{:l10n.btn_confirm}}</button>
+          </form>
+        </div>
+      </div>
+    </section>
+    <footer class="modal-card-foot">
+      <button class="button is-light" onclick="document.dispatchEvent(new CustomEvent('close-modal'))">{{:l10n.btn_cancel}}</button>
+    </footer>
+  </div>
+</div>

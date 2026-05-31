@@ -125,6 +125,18 @@ type
     ///   the prior step's destination.
     /// </summary>
     [Test] procedure UndoRefreshesStepFormFromField;
+    /// <summary>
+    ///   Adding an item via the add-item modal must return the refreshed
+    ///   inventory panel in the same response — no F5 needed. Regression guard
+    ///   for "add only works after reload" (Bug 2).
+    /// </summary>
+    [Test] procedure AddItemViaModalAppearsWithoutReload;
+    /// <summary>
+    ///   Renaming an item via the rename endpoint must update the panel
+    ///   immediately. Verifies that item_id is exposed in the panel and that
+    ///   the rename response reflects the corrected name.
+    /// </summary>
+    [Test] procedure RenameItemUpdatesPanel;
   end;
 
 implementation
@@ -936,6 +948,82 @@ begin
   finally
     LCookies.Free;
     LHttp.Free;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.AddItemViaModalAppearsWithoutReload;
+var
+  LHttp: TIdHTTP; LCookies: TIdCookieManager; LBody: TStringList;
+  LResp: string; LLastStepId: Int64;
+begin
+  LHttp := TIdHTTP.Create(nil); LCookies := TIdCookieManager.Create(LHttp);
+  try
+    LHttp.CookieManager := LCookies; LHttp.AllowCookies := True;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException, hoWantProtocolErrorContent];
+    LBody := TStringList.Create;
+    try LBody.Add('username=alice'); LBody.Add('password=secret123');
+      LHttp.Post(FBaseUrl + '/signup', LBody); finally LBody.Free; end;
+    LBody := TStringList.Create;
+    try LBody.Add('book_id=1'); LBody.Add('title=Add Modal Test');
+      LHttp.Post(FBaseUrl + '/adventures', LBody); finally LBody.Free; end;
+    LLastStepId := ExtractHiddenInt(LHttp.Get(FBaseUrl + '/adventures/1'), 'last_step_id');
+    LBody := TStringList.Create;
+    try LBody.Add('last_step_id=' + IntToStr(LLastStepId)); LBody.Add('to_section=10'); LBody.Add('note=');
+      LResp := LHttp.Post(FBaseUrl + '/adventures/1/steps', LBody);
+      LLastStepId := ExtractHiddenInt(LResp, 'last_step_id'); finally LBody.Free; end;
+
+    LResp := LHttp.Get(FBaseUrl + '/adventures/1/inventory/add/modal');
+    Assert.IsTrue(LResp.Contains('name="item_name"'), 'add modal should render');
+
+    LBody := TStringList.Create;
+    try LBody.Add('kind=gain'); LBody.Add('item_name=Torch'); LBody.Add('quantity=1');
+      LBody.Add('description=Burns bright'); LBody.Add('last_step_id=' + IntToStr(LLastStepId));
+      LHttp.HandleRedirects := False;
+      LResp := LHttp.Post(FBaseUrl + '/adventures/1/inventory', LBody);
+    finally LBody.Free; end;
+    Assert.IsTrue(LResp.Contains('id="inventory-panel"') and LResp.Contains('Torch'),
+      'committed add returns the refreshed panel with the new item. Body: ' + LResp);
+  finally
+    LCookies.Free; LHttp.Free;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.RenameItemUpdatesPanel;
+var
+  LHttp: TIdHTTP; LCookies: TIdCookieManager; LBody: TStringList;
+  LResp: string; LLastStepId, LItemId: Int64;
+begin
+  LHttp := TIdHTTP.Create(nil); LCookies := TIdCookieManager.Create(LHttp);
+  try
+    LHttp.CookieManager := LCookies; LHttp.AllowCookies := True;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException, hoWantProtocolErrorContent];
+    LBody := TStringList.Create;
+    try LBody.Add('username=alice'); LBody.Add('password=secret123');
+      LHttp.Post(FBaseUrl + '/signup', LBody); finally LBody.Free; end;
+    LBody := TStringList.Create;
+    try LBody.Add('book_id=1'); LBody.Add('title=Inv Rename Test');
+      LHttp.Post(FBaseUrl + '/adventures', LBody); finally LBody.Free; end;
+    LLastStepId := ExtractHiddenInt(LHttp.Get(FBaseUrl + '/adventures/1'), 'last_step_id');
+    LBody := TStringList.Create;
+    try LBody.Add('last_step_id=' + IntToStr(LLastStepId)); LBody.Add('to_section=10'); LBody.Add('note=');
+      LResp := LHttp.Post(FBaseUrl + '/adventures/1/steps', LBody);
+      LLastStepId := ExtractHiddenInt(LResp, 'last_step_id'); finally LBody.Free; end;
+    LBody := TStringList.Create;
+    try LBody.Add('kind=gain'); LBody.Add('item_name=Swrod'); LBody.Add('quantity=1');
+      LBody.Add('last_step_id=' + IntToStr(LLastStepId));
+      LResp := LHttp.Post(FBaseUrl + '/adventures/1/inventory', LBody); finally LBody.Free; end;
+    LItemId := ExtractHiddenInt(LResp, 'item_id'); // panel embeds a hidden item_id per row
+    Assert.IsTrue(LItemId > 0, 'panel must expose the new item id. Body: ' + LResp);
+    LBody := TStringList.Create;
+    try LBody.Add('name=Sword');
+      LResp := LHttp.Post(FBaseUrl + '/adventures/1/inventory/items/' +
+        IntToStr(LItemId) + '/rename', LBody); finally LBody.Free; end;
+    Assert.IsTrue(LResp.Contains('Sword') and not LResp.Contains('Swrod'),
+      'rename should replace the item name in the panel. Body: ' + LResp);
+  finally
+    LCookies.Free; LHttp.Free;
   end;
 end;
 
