@@ -40,6 +40,18 @@
       <button type="button" role="tab" id="tab-graph"    aria-controls="panel-graph"    aria-selected="false">{{:l10n.tab_graph}}</button>
     </div>
     <div id="panel-timeline" class="ff-tabpanel" role="tabpanel" aria-labelledby="tab-timeline">
+      <div class="field is-grouped is-justify-content-flex-end mb-2">
+        <label class="label is-small mr-2 mt-2" for="timeline-page-size">{{:l10n.timeline_page_size}}</label>
+        <div class="control">
+          <div class="select is-small">
+            <select id="timeline-page-size">
+              <option value="10">10</option>
+              <option value="20">20</option>
+              <option value="50">50</option>
+            </select>
+          </div>
+        </div>
+      </div>
       {{include "../../partials/_timeline.html"}}
     </div>
     <div id="panel-graph" class="ff-tabpanel" role="tabpanel" aria-labelledby="tab-graph" hidden>
