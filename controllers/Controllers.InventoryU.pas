@@ -9,12 +9,15 @@
 
   Description:
     Defines TInventoryController, mounted under /adventures/:adv_id/inventory.
-    Three actions back the panel rendered in _inventory_panel.html together
-    with the touch value-modal shared with the stats panel:
+    Seven actions back the panel, item modals, and metadata edits:
 
-      POST /adventures/:id/inventory                  - PostEvent (commit)
-      GET  /adventures/:id/inventory/:item/modal      - GetModal  (open editor)
-      POST /adventures/:id/inventory/preview          - PostPreview (re-render)
+      POST /adventures/:id/inventory                        - PostEvent (commit)
+      GET  /adventures/:id/inventory/:item/modal            - GetModal  (open editor)
+      POST /adventures/:id/inventory/preview                - PostPreview (re-render)
+      GET  /adventures/:id/inventory/items/:id/modal        - GetItemModal (item detail modal)
+      GET  /adventures/:id/inventory/add/modal              - GetAddModal (add-item modal)
+      POST /adventures/:id/inventory/items/:id/rename       - PostRename (metadata)
+      POST /adventures/:id/inventory/items/:id/description  - PostDescription (metadata)
 
     PostEvent persists a new inventory_events row of kind 'gain', 'lose', or
     'modify' against the adventure's current step. The form on the panel
@@ -482,7 +485,16 @@ begin
 
   LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
   try
-    LRow := LItemsRepo.GetById(LAdv.Id, ItemId);
+    try
+      LRow := LItemsRepo.GetById(LAdv.Id, ItemId);
+    except
+      on EInventoryItemNotFound do
+      begin
+        Context.Response.StatusCode := HTTP_STATUS.NotFound;
+        Render(SItemGone);
+        Exit;   // outer finally still frees LItemsRepo
+      end;
+    end;
   finally
     LItemsRepo.Free;
   end;
