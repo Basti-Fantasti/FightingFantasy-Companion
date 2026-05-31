@@ -264,8 +264,10 @@ begin
     Exit;
   end;
 
+  LItemId := StrToInt64Def(Trim(AItemIdRaw), 0);
+
   // Relax the empty-name guard when an explicit item_id is supplied.
-  if (LName = '') and (StrToInt64Def(Trim(AItemIdRaw), 0) <= 0) then
+  if (LName = '') and (LItemId <= 0) then
   begin
     Context.Response.StatusCode := HTTP_STATUS.BadRequest;
     Render(Format('<div class="notification is-danger">%s</div>',
@@ -304,13 +306,21 @@ begin
 
   // Resolve the item identity: prefer an explicit item_id (panel / modal),
   // otherwise find-or-create by name (add modal, legacy forms).
-  LItemId := StrToInt64Def(Trim(AItemIdRaw), 0);
   LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
   try
     if LItemId <= 0 then
       LItemId := LItemsRepo.FindOrCreate(LAdv.Id, LName)
     else if Trim(AItemName) = '' then
+    try
       LName := LItemsRepo.GetById(LAdv.Id, LItemId).Name;
+    except
+      on EInventoryItemNotFound do
+      begin
+        Context.Response.StatusCode := HTTP_STATUS.BadRequest;
+        Render(Format('<div class="notification is-danger">%s</div>', [SItemGone]));
+        Exit;
+      end;
+    end;
     // Apply an optional description supplied by the add modal.
     if Trim(ADescription) <> '' then
       LItemsRepo.SetDescription(LAdv.Id, LItemId, Trim(ADescription));
