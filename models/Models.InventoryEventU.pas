@@ -29,6 +29,8 @@ type
     Id: Int64;
     /// <summary>Foreign key into steps.id; the step that caused the event.</summary>
     StepId: Int64;
+    /// <summary>FK to inventory_items.id (0 only for un-backfilled legacy rows).</summary>
+    ItemId: Int64;
     /// <summary>Event kind: 'gain', 'lose', or 'modify' (absolute set).</summary>
     Kind: string;
     /// <summary>Display name of the item being mutated.</summary>

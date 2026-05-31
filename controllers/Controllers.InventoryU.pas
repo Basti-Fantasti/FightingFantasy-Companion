@@ -91,9 +91,11 @@ type
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure PostEvent(AdvId: Int64;
       [MVCFromContentField('kind', 'gain')] AKind: string;
+      [MVCFromContentField('item_id', '0')] AItemIdRaw: string;
       [MVCFromContentField('item_name', '')] AItemName: string;
       [MVCFromContentField('quantity', '1')] AQuantityRaw: string;
       [MVCFromContentField('note', '')] ANote: string;
+      [MVCFromContentField('description', '')] ADescription: string;
       [MVCFromContentField('last_step_id', '')] ALastStepRaw: string);
 
     /// <summary>
@@ -131,6 +133,7 @@ uses
   Repositories.AdventuresU,
   Repositories.StepsU,
   Repositories.InventoryEventsU,
+  Repositories.InventoryItemsU,
   Services.AdventureStateU;
 
 const
@@ -233,13 +236,16 @@ begin
 end;
 
 procedure TInventoryController.PostEvent(AdvId: Int64;
-  AKind, AItemName, AQuantityRaw, ANote, ALastStepRaw: string);
+  AKind, AItemIdRaw, AItemName, AQuantityRaw, ANote, ADescription,
+  ALastStepRaw: string);
 var
   LAdv: TAdventure;
   LQuantity: Integer;
   LClientLastStep: Int64;
   LName: string;
+  LItemId: Int64;
   LRepo: TInventoryEventsRepo;
+  LItemsRepo: TInventoryItemsRepo;
   LStepsRepo: TStepsRepo;
 begin
   RequireLogin;
@@ -258,7 +264,8 @@ begin
     Exit;
   end;
 
-  if LName = '' then
+  // Relax the empty-name guard when an explicit item_id is supplied.
+  if (LName = '') and (StrToInt64Def(Trim(AItemIdRaw), 0) <= 0) then
   begin
     Context.Response.StatusCode := HTTP_STATUS.BadRequest;
     Render(Format('<div class="notification is-danger">%s</div>',
@@ -295,9 +302,25 @@ begin
     Exit;
   end;
 
+  // Resolve the item identity: prefer an explicit item_id (panel / modal),
+  // otherwise find-or-create by name (add modal, legacy forms).
+  LItemId := StrToInt64Def(Trim(AItemIdRaw), 0);
+  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
+  try
+    if LItemId <= 0 then
+      LItemId := LItemsRepo.FindOrCreate(LAdv.Id, LName)
+    else if Trim(AItemName) = '' then
+      LName := LItemsRepo.GetById(LAdv.Id, LItemId).Name;
+    // Apply an optional description supplied by the add modal.
+    if Trim(ADescription) <> '' then
+      LItemsRepo.SetDescription(LAdv.Id, LItemId, Trim(ADescription));
+  finally
+    LItemsRepo.Free;
+  end;
+
   LRepo := TInventoryEventsRepo.Create(CMainConnection);
   try
-    LRepo.Insert(LAdv.LastStepId, AKind, LName, LQuantity, ANote);
+    LRepo.Insert(LAdv.LastStepId, LItemId, AKind, LName, LQuantity, ANote);
   finally
     LRepo.Free;
   end;

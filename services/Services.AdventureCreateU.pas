@@ -176,7 +176,7 @@ begin
     // Gear -> inventory_events on the setup step
     for LGear in ARequest.GearRows do
       if LGear.Keep and (Trim(LGear.Name) <> '') then
-        LInv.Insert(LSetupId, 'gain', LGear.Name,
+        LInv.Insert(LSetupId, 0, 'gain', LGear.Name,
           Max(1, LGear.Quantity), '');
 
     // Initial stat values -> one stat_change row each (old NULL, new=value)

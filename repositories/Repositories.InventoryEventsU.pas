@@ -44,7 +44,7 @@ type
     ///   table will reject any other value.
     /// </summary>
     /// <returns>The autoincrement id of the new row.</returns>
-    function Insert(AStepId: Int64; const AKind, AItemName: string;
+    function Insert(AStepId, AItemId: Int64; const AKind, AItemName: string;
       AQuantity: Integer; const ANote: string): Int64;
 
     /// <summary>
@@ -62,6 +62,7 @@ type
 implementation
 
 uses
+  Data.DB,
   FireDAC.Comp.Client;
 
 function NewConn(const AName: string): TFDConnection;
@@ -77,20 +78,38 @@ begin
   FConn := AConnectionName;
 end;
 
-function TInventoryEventsRepo.Insert(AStepId: Int64;
+function TInventoryEventsRepo.Insert(AStepId, AItemId: Int64;
   const AKind, AItemName: string; AQuantity: Integer;
   const ANote: string): Int64;
 var
   LC: TFDConnection;
+  LQ: TFDQuery;
 begin
   LC := NewConn(FConn);
+  LQ := TFDQuery.Create(nil);
   try
-    LC.ExecSQL(
-      'INSERT INTO inventory_events (step_id, kind, item_name, quantity, ' +
-      'note) VALUES (:s, :k, :i, :q, :n)',
-      [AStepId, AKind, AItemName, AQuantity, ANote]);
+    LQ.Connection := LC;
+    LQ.SQL.Text :=
+      'INSERT INTO inventory_events (step_id, item_id, kind, item_name, ' +
+      'quantity, note) VALUES (:s, :it, :k, :i, :q, :n)';
+    LQ.Params.ParamByName('s').AsLargeInt  := AStepId;
+    LQ.Params.ParamByName('k').AsString    := AKind;
+    LQ.Params.ParamByName('i').AsString    := AItemName;
+    LQ.Params.ParamByName('q').AsInteger   := AQuantity;
+    LQ.Params.ParamByName('n').AsString    := ANote;
+    // Write NULL for item_id when no identity has been resolved yet (legacy
+    // or un-linked rows); the backfill migration handles those later.
+    if AItemId > 0 then
+      LQ.Params.ParamByName('it').AsLargeInt := AItemId
+    else
+    begin
+      LQ.Params.ParamByName('it').DataType := ftLargeint;
+      LQ.Params.ParamByName('it').Clear;
+    end;
+    LQ.ExecSQL;
     Result := LC.ExecSQLScalar('SELECT last_insert_rowid()');
   finally
+    LQ.Free;
     LC.Free;
   end;
 end;
@@ -109,8 +128,8 @@ begin
   try
     LQ.Connection := LC;
     LSql :=
-      'SELECT ie.id, ie.step_id, ie.kind, ie.item_name, ie.quantity, ' +
-      'ie.note ' +
+      'SELECT ie.id, ie.step_id, ie.item_id, ie.kind, ie.item_name, ' +
+      'ie.quantity, ie.note ' +
       'FROM inventory_events ie ' +
       'JOIN steps s ON s.id = ie.step_id ' +
       'WHERE s.adventure_id = :a';
@@ -122,6 +141,7 @@ begin
     begin
       LEvent.Id       := LQ.FieldByName('id').AsLargeInt;
       LEvent.StepId   := LQ.FieldByName('step_id').AsLargeInt;
+      LEvent.ItemId   := LQ.FieldByName('item_id').AsLargeInt;
       LEvent.Kind     := LQ.FieldByName('kind').AsString;
       LEvent.ItemName := LQ.FieldByName('item_name').AsString;
       LEvent.Quantity := LQ.FieldByName('quantity').AsInteger;

@@ -34,6 +34,7 @@ type
     [Test] procedure ModifyOverrides;
     [Test] procedure UndoneStepEventsExcluded;
     [Test] procedure ItemsWithZeroOrNegativeQtyExcluded;
+    [Test] procedure InsertPersistsItemId;
   end;
 
 implementation
@@ -45,6 +46,8 @@ uses
   Repositories.AdventuresU,
   Repositories.StepsU,
   Repositories.InventoryEventsU,
+  Repositories.InventoryItemsU,
+  Models.InventoryEventU,
   Services.AdventureStateU,
   TestHelpers.DbU;
 
@@ -114,10 +117,10 @@ begin
   try
     LStep1Id := LSteps.Insert(LFx.AdventureId, 0, 1, '',
       False, True, False);
-    LEvents.Insert(LStep1Id, 'gain', 'Sword', 1, '');
+    LEvents.Insert(LStep1Id, 0, 'gain', 'Sword', 1, '');
     LStep2Id := LSteps.Insert(LFx.AdventureId, 1, 2, '',
       False, True, False);
-    LEvents.Insert(LStep2Id, 'gain', 'Sword', 1, '');
+    LEvents.Insert(LStep2Id, 0, 'gain', 'Sword', 1, '');
 
     LResult := LSvc.GetCurrentInventory(LFx.AdventureId);
     try
@@ -150,10 +153,10 @@ begin
   try
     LStep1Id := LSteps.Insert(LFx.AdventureId, 0, 1, '',
       False, True, False);
-    LEvents.Insert(LStep1Id, 'gain', 'Gold', 5, '');
+    LEvents.Insert(LStep1Id, 0, 'gain', 'Gold', 5, '');
     LStep2Id := LSteps.Insert(LFx.AdventureId, 1, 2, '',
       False, True, False);
-    LEvents.Insert(LStep2Id, 'lose', 'Gold', 2, '');
+    LEvents.Insert(LStep2Id, 0, 'lose', 'Gold', 2, '');
 
     LResult := LSvc.GetCurrentInventory(LFx.AdventureId);
     try
@@ -186,10 +189,10 @@ begin
   try
     LStep1Id := LSteps.Insert(LFx.AdventureId, 0, 1, '',
       False, True, False);
-    LEvents.Insert(LStep1Id, 'gain', 'Lantern Oil', 3, '');
+    LEvents.Insert(LStep1Id, 0, 'gain', 'Lantern Oil', 3, '');
     LStep2Id := LSteps.Insert(LFx.AdventureId, 1, 2, '',
       False, True, False);
-    LEvents.Insert(LStep2Id, 'modify', 'Lantern Oil', 7, 'refilled');
+    LEvents.Insert(LStep2Id, 0, 'modify', 'Lantern Oil', 7, 'refilled');
 
     LResult := LSvc.GetCurrentInventory(LFx.AdventureId);
     try
@@ -222,7 +225,7 @@ begin
   try
     LStepId := LSteps.Insert(LFx.AdventureId, 0, 1, '',
       False, True, False);
-    LEvents.Insert(LStepId, 'gain', 'Sword', 1, '');
+    LEvents.Insert(LStepId, 0, 'gain', 'Sword', 1, '');
     LSteps.SetUndone(LStepId, True);
 
     LResult := LSvc.GetCurrentInventory(LFx.AdventureId);
@@ -256,10 +259,10 @@ begin
   try
     LStep1Id := LSteps.Insert(LFx.AdventureId, 0, 1, '',
       False, True, False);
-    LEvents.Insert(LStep1Id, 'gain', 'Sword', 1, '');
+    LEvents.Insert(LStep1Id, 0, 'gain', 'Sword', 1, '');
     LStep2Id := LSteps.Insert(LFx.AdventureId, 1, 2, '',
       False, True, False);
-    LEvents.Insert(LStep2Id, 'lose', 'Sword', 1, '');
+    LEvents.Insert(LStep2Id, 0, 'lose', 'Sword', 1, '');
 
     LResult := LSvc.GetCurrentInventory(LFx.AdventureId);
     try
@@ -273,6 +276,36 @@ begin
     LEvents.Free;
     LSteps.Free;
     TDbHelper.Drop(LFx.Db);
+  end;
+end;
+
+procedure TAdventureStateInventoryTests.InsertPersistsItemId;
+var
+  LDb: string;
+  LUsers: TUsersRepo; LBooks: TBooksRepo; LAdvs: TAdventuresRepo;
+  LSteps: TStepsRepo; LItems: TInventoryItemsRepo; LEvents: TInventoryEventsRepo;
+  LUserId, LBookId, LAdvId, LStepId, LItemId: Int64;
+  LBack: TArray<TInventoryEvent>;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LUsers := TUsersRepo.Create(LDb); LBooks := TBooksRepo.Create(LDb);
+  LAdvs := TAdventuresRepo.Create(LDb); LSteps := TStepsRepo.Create(LDb);
+  LItems := TInventoryItemsRepo.Create(LDb); LEvents := TInventoryEventsRepo.Create(LDb);
+  try
+    LUserId := LUsers.Insert('a', 'h');
+    LBookId := LBooks.UpsertCustomBook(LUserId, 'b', 'T');
+    LAdvId  := LAdvs.Create(LUserId, LBookId, 'run');
+    LStepId := LSteps.Insert(LAdvId, 0, 10, '', False, True, False);
+    LItemId := LItems.FindOrCreate(LAdvId, 'Rope');
+    LEvents.Insert(LStepId, LItemId, 'gain', 'Rope', 1, '');
+
+    LBack := LEvents.ListByAdventure(LAdvId, True);
+    Assert.AreEqual<Integer>(1, Length(LBack));
+    Assert.AreEqual<Int64>(LItemId, LBack[0].ItemId,
+      'event must round-trip its item_id');
+  finally
+    LEvents.Free; LItems.Free; LSteps.Free; LAdvs.Free; LBooks.Free; LUsers.Free;
+    TDbHelper.Drop(LDb);
   end;
 end;
 
