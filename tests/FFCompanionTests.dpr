@@ -53,6 +53,7 @@ uses
   Services.GraphBuilderU in '..\services\Services.GraphBuilderU.pas',
   Services.SpellU in '..\services\Services.SpellU.pas',
   Services.AdventureCreateU in '..\services\Services.AdventureCreateU.pas',
+  Services.RememberTokenU in '..\services\Services.RememberTokenU.pas',
   Tests.L10nU in 'Tests.L10nU.pas',
   Tests.MigrationU in 'Tests.MigrationU.pas',
   Tests.Services.AuthU in 'Tests.Services.AuthU.pas',
@@ -85,7 +86,8 @@ uses
   Repositories.DiceRollsU in '..\repositories\Repositories.DiceRollsU.pas',
   WebModuleU in '..\webmodule\WebModuleU.pas' {FFWebModule: TWebModule},
   Tests.E2E.PlaythroughU in 'Tests.E2E.PlaythroughU.pas',
-  Tests.SafeRedirectU in 'Tests.SafeRedirectU.pas';
+  Tests.SafeRedirectU in 'Tests.SafeRedirectU.pas',
+  Tests.Services.RememberTokenU in 'Tests.Services.RememberTokenU.pas';
 
 var
   LRunner: ITestRunner;
