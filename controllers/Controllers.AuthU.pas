@@ -60,7 +60,8 @@ type
     [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
     procedure PostLogin(
       [MVCFromContentField('username', '')] AUsername: string;
-      [MVCFromContentField('password', '')] APassword: string);
+      [MVCFromContentField('password', '')] APassword: string;
+      [MVCFromContentField('next', '')] ANext: string);
 
     /// <summary>Renders the signup form.</summary>
     [MVCPath('/signup')]
@@ -95,7 +96,8 @@ implementation
 uses
   System.SysUtils,
   Models.UserU,
-  Services.AuthU;
+  Services.AuthU,
+  SafeRedirectU;
 
 const
   CMainConnection = 'FFMain';
@@ -105,10 +107,16 @@ const
 procedure TAuthController.GetLogin;
 begin
   ViewData['error'] := '';
+  // SanitizeNextUrl makes the reflected value safe for the hidden field.
+  ViewData['next'] := SanitizeNextUrl(Context.Request.QueryStringParam('next'));
+  if Context.Request.QueryStringParam('expired') = '1' then
+    ViewData['expired'] := L10n('flash_session_expired')
+  else
+    ViewData['expired'] := '';
   Render(RenderView('pages/auth/login'));
 end;
 
-procedure TAuthController.PostLogin(AUsername, APassword: string);
+procedure TAuthController.PostLogin(AUsername, APassword, ANext: string);
 var
   LSvc: TAuthService;
   LUser: TUser;
@@ -119,11 +127,14 @@ begin
     begin
       Session['user_id'] := IntToStr(LUser.Id);
       Session['username'] := LUser.Username;
-      Redirect('/');
+      IssueRememberCookie(LUser.Id);
+      Redirect(SanitizeNextUrl(ANext));
     end
     else
     begin
       ViewData['error'] := L10n('flash_login_failed');
+      ViewData['next'] := SanitizeNextUrl(ANext);
+      ViewData['expired'] := '';
       Render(RenderView('pages/auth/login'));
     end;
   finally
@@ -149,6 +160,7 @@ begin
     begin
       Session['user_id'] := IntToStr(LUid);
       Session['username'] := AUsername;
+      IssueRememberCookie(LUid);
       Redirect('/');
     end
     else
@@ -170,6 +182,7 @@ end;
 
 procedure TAuthController.PostLogout;
 begin
+  RevokeRememberCookie;
   Context.SessionStop(False);
   Redirect('/login');
 end;
