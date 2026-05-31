@@ -100,6 +100,13 @@ type
     /// <summary>Revokes the current remember-me token (DB + cookie). Logout helper.</summary>
     procedure RevokeRememberCookie;
 
+    /// <summary>
+    ///   When no live session user is present, attempts to restore the session
+    ///   from the persistent remember-me cookie. Rotates the token only on
+    ///   non-HTMX navigations to avoid a race on concurrent HTMX fan-out.
+    /// </summary>
+    procedure TryRehydrateFromRememberCookie(AContext: TWebContext);
+
     /// <summary>Numeric id of the logged-in user; 0 when anonymous.</summary>
     property CurrentUserId: Int64 read FCurrentUserId;
 
@@ -183,6 +190,10 @@ begin
       ViewData['current_user'] := LCurrentUser;
     end;
   end;
+
+  // Durable login: fall back to the persistent remember-me token.
+  if FCurrentUserId = 0 then
+    TryRehydrateFromRememberCookie(AContext);
 end;
 
 procedure TBaseController.Flash(const AType, AMessage: string);
@@ -308,6 +319,62 @@ begin
     Result := FL10n.S[AKey]
   else
     Result := '';
+end;
+
+procedure TBaseController.TryRehydrateFromRememberCookie(AContext: TWebContext);
+var
+  LRaw, LNewRaw: string;
+  LSvc: TRememberTokenService;
+  LUsersRepo: TUsersRepo;
+  LUserId: Int64;
+  LUser: TUser;
+  LCurrentUser: TJsonObject;
+begin
+  LRaw := AContext.Request.Cookie(COOKIE_REMEMBER);
+  if LRaw = '' then
+    Exit;
+
+  LSvc := TRememberTokenService.Create(CMainConnection);
+  try
+    if not LSvc.Resolve(LRaw, LUserId) then
+    begin
+      ClearRememberCookie;          // expired or forged
+      Exit;
+    end;
+
+    LUsersRepo := TUsersRepo.Create(CMainConnection);
+    try
+      if not LUsersRepo.FindById(LUserId, LUser) then
+      begin
+        ClearRememberCookie;        // user no longer exists
+        Exit;
+      end;
+    finally
+      LUsersRepo.Free;
+    end;
+
+    // Re-establish the DMVC memory session so the rest of the visit is cheap.
+    Session['user_id'] := IntToStr(LUser.Id);
+    Session['username'] := LUser.Username;
+    FCurrentUserId := LUser.Id;
+    FCurrentUsername := LUser.Username;
+    LCurrentUser := TJsonObject.Create;
+    LCurrentUser.S['username'] := FCurrentUsername;
+    ViewData['current_user'] := LCurrentUser;
+
+    // Rotate + slide only on top-level navigation. A page can fan out several
+    // concurrent HTMX requests after a restart; if each rotated, the first
+    // would delete the token and the rest would fail. Read-only resolve above
+    // is idempotent and race-safe.
+    if not AContext.Request.IsHTMX then
+    begin
+      LNewRaw := LSvc.Renew(LRaw);
+      if LNewRaw <> '' then
+        SetRememberCookie(LNewRaw);
+    end;
+  finally
+    LSvc.Free;
+  end;
 end;
 
 end.
