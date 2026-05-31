@@ -227,12 +227,18 @@ begin
   LTarget := '/login?expired=1&next=' + TNetEncoding.URL.Encode(LNext);
 
   if IsHTMXRequest then
-  begin
-    Context.Response.HXSetRedirect(LTarget);
-    raise EMVCException.Create(HTTP_STATUS.Unauthorized, SNotAuthenticated);
-  end
+    Context.Response.HXSetRedirect(LTarget)
   else
-    Redirect(LTarget);
+    Context.Response.SetCustomHeader('Location', LTarget);
+
+  // Abort the action so it cannot continue and overwrite the redirect status
+  // (e.g. a not-found lookup setting 404). The redirect header set above
+  // survives exception rendering: HTMX honours HX-Redirect, and a browser
+  // follows the Location on the 302.
+  if IsHTMXRequest then
+    raise EMVCException.Create(HTTP_STATUS.Unauthorized, SNotAuthenticated)
+  else
+    raise EMVCException.Create(HTTP_STATUS.Found, SNotAuthenticated);
 end;
 
 function TBaseController.IsHTMXRequest: Boolean;
