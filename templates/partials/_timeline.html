@@ -29,4 +29,13 @@
       </div>
     </div>
   {{endfor}}
+  <div id="timeline-load-more">
+    {{if has_more}}
+    <button class="button is-small is-fullwidth"
+            hx-get="/adventures/{{:adventure.id}}/timeline?offset={{:next_offset}}&limit={{:page_limit}}"
+            hx-target="#timeline-load-more" hx-swap="outerHTML">
+      {{:l10n.timeline_load_more}}
+    </button>
+    {{endif}}
+  </div>
 </div>
