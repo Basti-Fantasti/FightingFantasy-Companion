@@ -24,6 +24,7 @@
     - Repositories.AdventuresU
     - Repositories.StepsU
     - Repositories.InventoryEventsU
+    - Repositories.InventoryItemsU
     - Repositories.StatChangesU
     - Repositories.AdventureSpellsU
 *******************************************************************************}

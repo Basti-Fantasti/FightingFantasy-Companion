@@ -278,7 +278,6 @@ var
   LItemsRepo: TInventoryItemsRepo;
   LEvents: TArray<TInventoryEvent>;
   LEvent: TInventoryEvent;
-  LRows: TArray<TInventoryItemRow>;
   LRow: TInventoryItemRow;
   LMeta: TDictionary<Int64, TInventoryItemRow>;
   LOrder: TList<Int64>;
@@ -323,6 +322,8 @@ begin
       LQty := LQuantities[LId];
       if LQty <= 0 then
         Continue;
+      if LId = 0 then
+        Continue;  // skip legacy events with no resolved item identity
       LItem := Default(TInventoryItem);
       LItem.Id       := LId;
       LItem.Quantity := LQty;
