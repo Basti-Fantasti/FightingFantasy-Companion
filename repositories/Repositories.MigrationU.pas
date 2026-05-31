@@ -83,7 +83,7 @@ begin
 end;
 
 const
-  SQL_SCHEMA: array[0..14] of string = (
+  SQL_SCHEMA: array[0..15] of string = (
     'CREATE TABLE IF NOT EXISTS users (' +
       'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
       'username TEXT NOT NULL UNIQUE, ' +
@@ -199,9 +199,16 @@ const
       'lang TEXT NOT NULL, ' +
       'display_name TEXT NOT NULL, ' +
       'PRIMARY KEY (starting_item_id, lang))'
+
+    ,'CREATE TABLE IF NOT EXISTS inventory_items (' +
+      'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+      'adventure_id INTEGER NOT NULL REFERENCES adventures(id) ON DELETE CASCADE, ' +
+      'name TEXT NOT NULL, ' +
+      'description TEXT NOT NULL DEFAULT '''', ' +
+      'UNIQUE(adventure_id, name COLLATE NOCASE))'
   );
 
-  SQL_INDICES: array[0..10] of string = (
+  SQL_INDICES: array[0..11] of string = (
     'CREATE INDEX IF NOT EXISTS idx_steps_adv_seq ON steps(adventure_id, seq)',
     'CREATE INDEX IF NOT EXISTS idx_stat_changes_step ON stat_changes(step_id)',
     'CREATE INDEX IF NOT EXISTS idx_inv_events_step ON inventory_events(step_id)',
@@ -213,6 +220,7 @@ const
     'CREATE INDEX IF NOT EXISTS idx_adventure_spells_step  ON adventure_spells(consumed_step_id)',
     'CREATE INDEX IF NOT EXISTS idx_book_starting_items    ON book_starting_items(book_id, ord)',
     'CREATE INDEX IF NOT EXISTS idx_book_starting_item_titles ON book_starting_item_titles(starting_item_id, lang)'
+    ,'CREATE INDEX IF NOT EXISTS idx_inventory_items_adv ON inventory_items(adventure_id)'
   );
 
   // 11th table held separately so the SQL_SCHEMA array stays balanced.
@@ -225,6 +233,52 @@ const
     'rolled_at TEXT NOT NULL)';
 
   FFMAIN_CONN_NAME = 'FFMain';
+
+/// <summary>
+///   Adds inventory_events.item_id if missing and backfills it from the
+///   legacy item_name column, creating one inventory_items row per
+///   (adventure, name COLLATE NOCASE). Idempotent: safe to run on every boot.
+/// </summary>
+procedure EnsureInventoryItemId(AConn: TFDConnection);
+var
+  LHasColumn: Boolean;
+  LQ: TFDQuery;
+begin
+  LHasColumn := False;
+  LQ := TFDQuery.Create(nil);
+  try
+    LQ.Connection := AConn;
+    LQ.Open('PRAGMA table_info(inventory_events)');
+    while not LQ.Eof do
+    begin
+      if SameText(LQ.FieldByName('name').AsString, 'item_id') then
+        LHasColumn := True;
+      LQ.Next;
+    end;
+  finally
+    LQ.Free;
+  end;
+
+  if not LHasColumn then
+    AConn.ExecSQL('ALTER TABLE inventory_events ' +
+      'ADD COLUMN item_id INTEGER REFERENCES inventory_items(id)');
+
+  // Create missing item rows (UNIQUE NOCASE makes this collapse case variants).
+  AConn.ExecSQL(
+    'INSERT OR IGNORE INTO inventory_items(adventure_id, name) ' +
+    'SELECT DISTINCT s.adventure_id, e.item_name ' +
+    'FROM inventory_events e JOIN steps s ON s.id = e.step_id ' +
+    'WHERE e.item_id IS NULL');
+
+  // Point legacy events at their item row.
+  AConn.ExecSQL(
+    'UPDATE inventory_events SET item_id = (' +
+    '  SELECT i.id FROM inventory_items i ' +
+    '  JOIN steps s ON s.id = inventory_events.step_id ' +
+    '  WHERE i.adventure_id = s.adventure_id ' +
+    '    AND i.name = inventory_events.item_name COLLATE NOCASE) ' +
+    'WHERE item_id IS NULL');
+end;
 
 class procedure TMigrationRunner.RunOnConnection(const AConnectionName: string);
 var
@@ -241,6 +295,7 @@ begin
     LConn.ExecSQL(SQL_DICE);
     for LStmt in SQL_INDICES do
       LConn.ExecSQL(LStmt);
+    EnsureInventoryItemId(LConn);
   finally
     LConn.Free;
   end;
