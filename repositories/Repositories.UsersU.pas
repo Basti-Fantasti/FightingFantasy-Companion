@@ -51,6 +51,14 @@ type
     function FindByUsername(const AUsername: string; out AUser: TUser): Boolean;
 
     /// <summary>
+    ///   Loads a user by their numeric id.
+    /// </summary>
+    /// <param name="AUserId">Primary key to look up.</param>
+    /// <param name="AUser">Output user record (unchanged on miss).</param>
+    /// <returns>True when a row was found, False otherwise.</returns>
+    function FindById(AUserId: Int64; out AUser: TUser): Boolean;
+
+    /// <summary>
     ///   Reports whether the username is already taken.
     /// </summary>
     function ExistsUsername(const AUsername: string): Boolean;
@@ -99,6 +107,34 @@ begin
     LQ.Connection := LC;
     LQ.Open('SELECT id, username, password_hash, created_at FROM users WHERE username=:u',
       [AUsername]);
+    if not LQ.Eof then
+    begin
+      AUser.Id := LQ.FieldByName('id').AsLargeInt;
+      AUser.Username := LQ.FieldByName('username').AsString;
+      AUser.PasswordHash := LQ.FieldByName('password_hash').AsString;
+      AUser.CreatedAt := ParseIsoDateTime(LQ.FieldByName('created_at').AsString);
+      Result := True;
+    end;
+  finally
+    LQ.Free;
+    LC.Free;
+  end;
+end;
+
+function TUsersRepo.FindById(AUserId: Int64; out AUser: TUser): Boolean;
+var
+  LC: TFDConnection;
+  LQ: TFDQuery;
+begin
+  Result := False;
+  LC := TFDConnection.Create(nil);
+  LQ := TFDQuery.Create(nil);
+  try
+    LC.ConnectionDefName := FConn;
+    LC.Open;
+    LQ.Connection := LC;
+    LQ.Open('SELECT id, username, password_hash, created_at FROM users WHERE id=:i',
+      [AUserId]);
     if not LQ.Eof then
     begin
       AUser.Id := LQ.FieldByName('id').AsLargeInt;

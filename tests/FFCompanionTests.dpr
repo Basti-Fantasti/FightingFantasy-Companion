@@ -64,6 +64,7 @@ uses
   Tests.Repositories.SpellDefsU in 'Tests.Repositories.SpellDefsU.pas',
   Tests.Repositories.BookStartingItemsU in 'Tests.Repositories.BookStartingItemsU.pas',
   Tests.Repositories.AdventureSpellsU in 'Tests.Repositories.AdventureSpellsU.pas',
+  Tests.Repositories.UsersU in 'Tests.Repositories.UsersU.pas',
   Tests.Services.AdventureStateU in 'Tests.Services.AdventureStateU.pas',
   Tests.Services.AdventureStateU.Inventory in 'Tests.Services.AdventureStateU.Inventory.pas',
   Tests.Services.GraphBuilderU in 'Tests.Services.GraphBuilderU.pas',
