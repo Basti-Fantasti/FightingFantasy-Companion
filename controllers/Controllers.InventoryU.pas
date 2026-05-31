@@ -108,8 +108,7 @@ type
       [MVCFromContentField('item_name', '')] AItemName: string;
       [MVCFromContentField('original', '')] AOriginalRaw: string;
       [MVCFromContentField('working', '')] AWorkingRaw: string;
-      [MVCFromContentField('delta', '0')] ADeltaRaw: string;
-      [MVCFromContentField('reason', '')] AReason: string);
+      [MVCFromContentField('delta', '0')] ADeltaRaw: string);
 
     /// <summary>Renders the consolidated item modal for an item by id.</summary>
     [MVCPath('/items/($ItemId)/modal')]
@@ -366,7 +365,7 @@ begin
 end;
 
 procedure TInventoryController.PostPreview(AdvId: Int64;
-  AItemIdRaw, AItemName, AOriginalRaw, AWorkingRaw, ADeltaRaw, AReason: string);
+  AItemIdRaw, AItemName, AOriginalRaw, AWorkingRaw, ADeltaRaw: string);
 var
   LAdv: TAdventure;
   LWorking, LDelta, LOriginal, LNewWorking: Integer;
@@ -444,7 +443,6 @@ begin
   ViewData['working']       := IntToStr(LQty);
   ViewData['original']      := IntToStr(LQty);
   ViewData['delta_display'] := #$00B1 + '0';
-  ViewData['reason']        := '';
   ViewData['preview_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/preview';
   ViewData['commit_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
   ViewData['rename_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/items/' + IntToStr(ItemId) + '/rename';

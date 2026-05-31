@@ -61,6 +61,13 @@
     </section>
     <footer class="modal-card-foot">
       <button class="button is-light" onclick="document.dispatchEvent(new CustomEvent('close-modal'))">{{:l10n.btn_cancel}}</button>
+      <form hx-post="{{:commit_url}}" hx-target="#inventory-panel" hx-swap="outerHTML">
+        <input type="hidden" name="kind" value="modify">
+        <input type="hidden" name="item_id" value="{{:item_id}}">
+        <input type="hidden" name="quantity" value="0">
+        <input type="hidden" name="last_step_id" value="{{:last_step_id}}">
+        <button class="button is-danger">{{:l10n.inv_remove}}</button>
+      </form>
     </footer>
   </div>
 </div>
