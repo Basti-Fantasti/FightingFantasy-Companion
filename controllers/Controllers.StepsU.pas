@@ -461,6 +461,11 @@ begin
     LSpellCasts.Free;
   end;
   ViewData['current_section'] := IntToStr(LCurrentSection);
+  // Undo/redo re-render every visible step; no pagination here, so suppress
+  // the load-more control. A subsequent logged step refreshes back to page 1.
+  ViewData['has_more']    := False;
+  ViewData['next_offset'] := '0';
+  ViewData['page_limit']  := '20';
   // Render the step form as an out-of-band swap so its "from" field updates
   // live: undo/redo target #timeline-area, but the form lives outside it.
   ViewData['oob'] := True;
