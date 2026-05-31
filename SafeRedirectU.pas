@@ -43,7 +43,9 @@ const
 
 function SanitizeNextUrl(const ARaw: string): string;
 const
-  FORBIDDEN: set of AnsiChar = ['<', '>', '"', '''', '\', ' ', #9, #10, #13];
+  // Control chars (incl. TAB/CR/LF used for HTTP header injection) are rejected
+  // by the Ord(C) < 32 guard below; this set covers HTML-attribute breakout chars.
+  FORBIDDEN: set of AnsiChar = ['<', '>', '"', '''', '\', ' '];
 var
   I: Integer;
   C: Char;
@@ -55,7 +57,8 @@ begin
     Exit;                                            // must be site-relative
   if (Length(ARaw) >= 2) and (ARaw[Low(ARaw) + 1] = '/') then
     Exit;                                            // reject //host
-  for I := Low(ARaw) to High(ARaw) do
+  // Index Low(ARaw) is the already-validated leading '/'; start one past it.
+  for I := Low(ARaw) + 1 to High(ARaw) do
   begin
     C := ARaw[I];
     if C = ':' then

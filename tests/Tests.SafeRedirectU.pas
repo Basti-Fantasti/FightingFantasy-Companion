@@ -33,6 +33,9 @@ type
     [Test] procedure EmptyFallsBackToRoot;
     [Test] procedure PathFromAbsoluteUrl;
     [Test] procedure PathFromRelativeUrlUnchanged;
+    [Test] procedure RejectsCRLF;
+    [Test] procedure RejectsEmbeddedScheme;
+    [Test] procedure AcceptsPathWithQuery;
   end;
 
 implementation
@@ -78,6 +81,21 @@ end;
 procedure TSafeRedirectTests.PathFromRelativeUrlUnchanged;
 begin
   Assert.AreEqual('/adventures/1', PathFromUrl('/adventures/1'));
+end;
+
+procedure TSafeRedirectTests.RejectsCRLF;
+begin
+  Assert.AreEqual('/', SanitizeNextUrl('/path'#13#10'X-Injected: 1'));
+end;
+
+procedure TSafeRedirectTests.RejectsEmbeddedScheme;
+begin
+  Assert.AreEqual('/', SanitizeNextUrl('/https://evil.com'));
+end;
+
+procedure TSafeRedirectTests.AcceptsPathWithQuery;
+begin
+  Assert.AreEqual('/adventures/1?tab=inventory', SanitizeNextUrl('/adventures/1?tab=inventory'));
 end;
 
 initialization
