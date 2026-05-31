@@ -14,7 +14,8 @@ uses
   IdHTTPWebBrokerBridge,
   WebModuleU in 'webmodule\WebModuleU.pas' {FFWebModule: TWebModule},
   AppConfigU in 'config\AppConfigU.pas',
-  Controllers.BaseU in 'controllers\Controllers.BaseU.pas';
+  Controllers.BaseU in 'controllers\Controllers.BaseU.pas',
+  Repositories.InventoryItemsU in 'repositories\Repositories.InventoryItemsU.pas';
 
 procedure RunServer(APort: Integer);
 var
