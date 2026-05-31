@@ -89,7 +89,8 @@ uses
   WebModuleU in '..\webmodule\WebModuleU.pas' {FFWebModule: TWebModule},
   Tests.E2E.PlaythroughU in 'Tests.E2E.PlaythroughU.pas',
   Tests.SafeRedirectU in 'Tests.SafeRedirectU.pas',
-  Tests.Services.RememberTokenU in 'Tests.Services.RememberTokenU.pas';
+  Tests.Services.RememberTokenU in 'Tests.Services.RememberTokenU.pas',
+  Tests.AppConfigU in 'Tests.AppConfigU.pas';
 
 var
   LRunner: ITestRunner;

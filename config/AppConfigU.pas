@@ -22,6 +22,12 @@ unit AppConfigU;
 
 interface
 
+const
+  /// <summary>Single source of truth for the displayed application version.
+  /// Bump together with the CHANGELOG.md heading and docker/.env IMAGE_TAG on
+  /// every release.</summary>
+  APP_VERSION = '0.2.0';
+
 type
   /// <summary>
   ///   Static accessor for FFCompanion runtime configuration values.
@@ -63,6 +69,11 @@ type
     /// </summary>
     /// <returns>Absolute path to the application directory.</returns>
     class function AppPath: string;
+
+    /// <summary>Returns the application version string (the APP_VERSION
+    /// constant). Surfaced to templates via ViewData['app_version'].</summary>
+    /// <returns>Semver string, e.g. '0.2.0'.</returns>
+    class function AppVersion: string;
   end;
 
 implementation
@@ -77,6 +88,11 @@ const
 class function TAppConfig.AppPath: string;
 begin
   Result := TPath.GetDirectoryName(ParamStr(0));
+end;
+
+class function TAppConfig.AppVersion: string;
+begin
+  Result := APP_VERSION;
 end;
 
 class function TAppConfig.DefaultLanguage: string;
