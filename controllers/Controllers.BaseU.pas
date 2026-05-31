@@ -112,7 +112,7 @@ type
 implementation
 
 uses
-  System.SysUtils, System.IOUtils, System.DateUtils, System.NetEncoding,
+  System.SysUtils, System.IOUtils, System.DateUtils, System.NetEncoding, System.StrUtils,
   Web.HTTPApp,
   MVCFramework.Logger, MVCFramework.HTMX,
   AppConfigU, SafeRedirectU, Services.RememberTokenU,
@@ -210,7 +210,8 @@ begin
   if IsHTMXRequest then
     LNext := SanitizeNextUrl(PathFromUrl(Context.Request.HXGetCurrentUrl))
   else
-    LNext := SanitizeNextUrl(Context.Request.PathInfo);
+    LNext := SanitizeNextUrl(Context.Request.PathInfo +
+      IfThen(Context.Request.QueryString <> '', '?' + Context.Request.QueryString, ''));
 
   LTarget := '/login?expired=1&next=' + TNetEncoding.URL.Encode(LNext);
 
@@ -259,6 +260,9 @@ begin
   LCookie.Path := '/';
   LCookie.Expires := EncodeDate(2000, 1, 1);   // in the past -> delete
   LCookie.HttpOnly := True;
+  LCookie.SameSite := 'Lax';
+  LCookie.Secure :=
+    SameText(Context.Request.Headers['X-Forwarded-Proto'], 'https');
 end;
 
 procedure TBaseController.IssueRememberCookie(AUserId: Int64);
