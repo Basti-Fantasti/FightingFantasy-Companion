@@ -123,6 +123,34 @@ type
       [MVCFromContentField('working', '')] AWorkingRaw: string;
       [MVCFromContentField('delta', '0')] ADeltaRaw: string;
       [MVCFromContentField('reason', '')] AReason: string);
+
+    /// <summary>Renders the consolidated item modal for an item by id.</summary>
+    [MVCPath('/items/($ItemId)/modal')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure GetItemModal(AdvId, ItemId: Int64);
+
+    /// <summary>Renders the empty add-item modal.</summary>
+    [MVCPath('/add/modal')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure GetAddModal(AdvId: Int64);
+
+    /// <summary>Renames an item (metadata, not a timeline event).</summary>
+    [MVCPath('/items/($ItemId)/rename')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure PostRename(AdvId, ItemId: Int64;
+      [MVCFromContentField('name', '')] AName: string);
+
+    /// <summary>Updates an item's description (metadata).</summary>
+    [MVCPath('/items/($ItemId)/description')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure PostDescription(AdvId, ItemId: Int64;
+      [MVCFromContentField('description', '')] ADescription: string);
   end;
 
 implementation
@@ -137,8 +165,9 @@ uses
   Services.AdventureStateU;
 
 const
-  CMainConnection = 'FFMain';
+  CMainConnection      = 'FFMain';
   CTriggerCloseAndGraph = '{"close-modal":{},"graph-changed":{}}';
+  CTriggerCloseOnly    = '{"close-modal":{}}';
   CKindGain   = 'gain';
   CKindLose   = 'lose';
   CKindModify = 'modify';
@@ -209,11 +238,13 @@ begin
       for LItem in LItems do
       begin
         LObj := LInventory.AddObject;
-        LObj.S['name']     := LItem.Name;
+        LObj.L['id']          := LItem.Id;
+        LObj.S['name']        := LItem.Name;
         // Pre-encode the URL slug here so the template stays trivial. The
         // matching GetModal action URL-decodes the captured segment.
-        LObj.S['name_url'] := TNetEncoding.URL.Encode(LItem.Name);
-        LObj.I['quantity'] := LItem.Quantity;
+        LObj.S['name_url']    := TNetEncoding.URL.Encode(LItem.Name);
+        LObj.S['description'] := LItem.Description;
+        LObj.I['quantity']    := LItem.Quantity;
       end;
     finally
       LItems.Free;
@@ -434,6 +465,120 @@ begin
   ViewData['last_step_id']  := IntToStr(LAdv.LastStepId);
 
   Render(RenderView('partials/_value_modal_inventory'));
+end;
+
+procedure TInventoryController.GetItemModal(AdvId, ItemId: Int64);
+var
+  LAdv: TAdventure;
+  LItemsRepo: TInventoryItemsRepo;
+  LStateSvc: TAdventureStateService;
+  LRow: TInventoryItemRow;
+  LItems: TList<TInventoryItem>;
+  LItem: TInventoryItem;
+  LQty: Integer;
+begin
+  RequireLogin;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
+
+  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
+  try
+    LRow := LItemsRepo.GetById(LAdv.Id, ItemId);
+  finally
+    LItemsRepo.Free;
+  end;
+
+  LQty := 0;
+  LStateSvc := TAdventureStateService.Create(CMainConnection);
+  try
+    LItems := LStateSvc.GetCurrentInventory(LAdv.Id);
+    try
+      for LItem in LItems do
+        if LItem.Id = ItemId then LQty := LItem.Quantity;
+    finally
+      LItems.Free;
+    end;
+  finally
+    LStateSvc.Free;
+  end;
+
+  ViewData['label']         := LRow.Name;
+  ViewData['item_id']       := IntToStr(ItemId);
+  ViewData['item_name']     := LRow.Name;
+  ViewData['description']   := LRow.Description;
+  ViewData['working']       := IntToStr(LQty);
+  ViewData['original']      := IntToStr(LQty);
+  ViewData['delta_display'] := #$00B1 + '0';
+  ViewData['reason']        := '';
+  ViewData['preview_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/preview';
+  ViewData['commit_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
+  ViewData['rename_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/items/' + IntToStr(ItemId) + '/rename';
+  ViewData['descr_url']     := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/items/' + IntToStr(ItemId) + '/description';
+  ViewData['last_step_id']  := IntToStr(LAdv.LastStepId);
+
+  Render(RenderView('partials/_item_modal'));
+end;
+
+procedure TInventoryController.GetAddModal(AdvId: Int64);
+var
+  LAdv: TAdventure;
+begin
+  RequireLogin;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
+  ViewData['commit_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
+  ViewData['last_step_id'] := IntToStr(LAdv.LastStepId);
+  Render(RenderView('partials/_add_item_modal'));
+end;
+
+procedure TInventoryController.PostRename(AdvId, ItemId: Int64; AName: string);
+var
+  LAdv: TAdventure;
+  LItemsRepo: TInventoryItemsRepo;
+begin
+  RequireLogin;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
+  AName := Trim(AName);
+  if AName = '' then
+  begin
+    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
+    Render(Format('<div class="notification is-danger">%s</div>', [SItemNameReq]));
+    Exit;
+  end;
+  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
+  try
+    try
+      LItemsRepo.Rename(LAdv.Id, ItemId, AName);
+    except
+      on EItemNameTaken do
+      begin
+        Context.Response.StatusCode := HTTP_STATUS.Conflict;
+        Render(Format('<div class="notification is-danger">%s</div>',
+          [L10n('err_item_name_taken')]));
+        Exit;
+      end;
+    end;
+  finally
+    LItemsRepo.Free;
+  end;
+  Context.Response.SetCustomHeader('HX-Trigger', CTriggerCloseOnly);
+  RenderInventoryPanel(LAdv);
+end;
+
+procedure TInventoryController.PostDescription(AdvId, ItemId: Int64;
+  ADescription: string);
+var
+  LAdv: TAdventure;
+  LItemsRepo: TInventoryItemsRepo;
+begin
+  RequireLogin;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
+  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
+  try
+    LItemsRepo.SetDescription(LAdv.Id, ItemId, Trim(ADescription));
+  finally
+    LItemsRepo.Free;
+  end;
+  Context.Response.SetCustomHeader('HX-Trigger', CTriggerCloseOnly);
+  RenderInventoryPanel(LAdv);
 end;
 
 end.
