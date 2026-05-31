@@ -103,6 +103,7 @@ uses
   Repositories.AdventuresU,
   Repositories.StepsU,
   Repositories.InventoryEventsU,
+  Repositories.InventoryItemsU,
   Repositories.StatChangesU,
   Repositories.AdventureSpellsU;
 
@@ -138,6 +139,7 @@ var
   LAdvRepo: TAdventuresRepo;
   LSteps: TStepsRepo;
   LInv: TInventoryEventsRepo;
+  LItemsRepo: TInventoryItemsRepo;
   LStat: TStatChangesRepo;
   LAS: TAdventureSpellsRepo;
   LSetupId: Int64;
@@ -147,6 +149,7 @@ var
   LBudgetStr: string;
   LBudget, LTotal, I: Integer;
   LInstanceOrd: Integer;
+  LGearItemId: Int64;
 begin
   // Validate spell budget when the book defines a bounding stat.
   if ARequest.SpellBudgetStatDefId > 0 then
@@ -166,6 +169,7 @@ begin
   LAdvRepo := TAdventuresRepo.Create(FConn);
   LSteps := TStepsRepo.Create(FConn);
   LInv := TInventoryEventsRepo.Create(FConn);
+  LItemsRepo := TInventoryItemsRepo.Create(FConn);
   LStat := TStatChangesRepo.Create(FConn);
   LAS := TAdventureSpellsRepo.Create(FConn);
   try
@@ -173,11 +177,16 @@ begin
       ARequest.Title);
     LSetupId := LSteps.InsertSetup(Result);
 
-    // Gear -> inventory_events on the setup step
+    // Gear -> inventory_events on the setup step.
+    // Resolve item identity atomically at creation so no reboot is needed
+    // for GetCurrentInventory to fold by item_id.
     for LGear in ARequest.GearRows do
       if LGear.Keep and (Trim(LGear.Name) <> '') then
-        LInv.Insert(LSetupId, 0, 'gain', LGear.Name,
+      begin
+        LGearItemId := LItemsRepo.FindOrCreate(Result, LGear.Name);
+        LInv.Insert(LSetupId, LGearItemId, 'gain', LGear.Name,
           Max(1, LGear.Quantity), '');
+      end;
 
     // Initial stat values -> one stat_change row each (old NULL, new=value)
     for LStatVal in ARequest.StatValues do
@@ -198,6 +207,7 @@ begin
   finally
     LAS.Free;
     LStat.Free;
+    LItemsRepo.Free;
     LInv.Free;
     LSteps.Free;
     LAdvRepo.Free;

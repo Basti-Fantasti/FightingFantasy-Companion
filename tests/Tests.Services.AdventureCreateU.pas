@@ -28,6 +28,7 @@ type
     [Test] procedure Create_PersistsAdventureSetupStepGearStatsAndSpells;
     [Test] procedure Create_RejectsWhenSpellPicksExceedBudget;
     [Test] procedure Create_SkipsGearAndSpellsForBooksWithoutSeed;
+    [Test] procedure Create_StartingGearHasItemIdentityWithoutReboot;
   end;
 
 implementation
@@ -44,8 +45,10 @@ uses
   Repositories.AdventureSpellsU,
   Repositories.BookStartingItemsU,
   Repositories.InventoryEventsU,
+  Repositories.InventoryItemsU,
   Repositories.StatChangesU,
   Services.AdventureCreateU,
+  Services.AdventureStateU,
   Models.AdventureSpellU,
   Models.InventoryEventU,
   Models.StartingItemU,
@@ -250,6 +253,73 @@ begin
       LSteps.Free;
       LUsers.Free;
       LBooks.Free;
+    end;
+  finally
+    TDbHelper.Drop(LConn);
+  end;
+end;
+
+procedure TAdventureCreateServiceTests.
+  Create_StartingGearHasItemIdentityWithoutReboot;
+// Verifies that starting gear inserted at adventure-create time is
+// immediately visible via GetCurrentInventory with a non-zero item Id,
+// without requiring a server reboot / migration backfill run.
+var
+  LConn: string;
+  LUsers: TUsersRepo;
+  LBookId, LStrengthId, LWeaknessId, LStatMagicId: Int64;
+  LUserId, LNewAdvId: Int64;
+  LSvc: TAdventureCreateService;
+  LStateSvc: TAdventureStateService;
+  LReq: TAdventureCreateRequest;
+  LInvList: TList<TInventoryItem>;
+begin
+  LConn := TDbHelper.NewMemoryDb;
+  try
+    SeedCitadel(LConn, LBookId, LStrengthId, LWeaknessId, LStatMagicId);
+    LUsers := TUsersRepo.Create(LConn);
+    try
+      LUserId := LUsers.Insert('bob', 'h');
+      LSvc := TAdventureCreateService.Create(LConn);
+      try
+        LReq := Default(TAdventureCreateRequest);
+        LReq.UserId := LUserId;
+        LReq.BookId := LBookId;
+        LReq.Title := 'Run gear test';
+        LReq.Lang := 'de';
+        SetLength(LReq.StatValues, 1);
+        LReq.StatValues[0].StatDefId := LStatMagicId;
+        LReq.StatValues[0].Value := '0';
+        SetLength(LReq.GearRows, 1);
+        LReq.GearRows[0].Slug := 'sword';
+        LReq.GearRows[0].Keep := True;
+        LReq.GearRows[0].Name := 'Schwert';
+        LReq.GearRows[0].Quantity := 1;
+        LNewAdvId := LSvc.CreateAdventure(LReq);
+      finally
+        LSvc.Free;
+      end;
+
+      // Without a reboot, GetCurrentInventory must return the starting gear
+      // with a valid item_id (non-zero) and the correct name.
+      LStateSvc := TAdventureStateService.Create(LConn);
+      try
+        LInvList := LStateSvc.GetCurrentInventory(LNewAdvId);
+        try
+          Assert.AreEqual<Integer>(1, LInvList.Count,
+            'starting gear must appear in inventory immediately after creation');
+          Assert.IsTrue(LInvList[0].Id > 0,
+            'starting gear item must have a non-zero item_id at creation');
+          Assert.AreEqual('Schwert', LInvList[0].Name,
+            'starting gear item name must match the gear row name');
+        finally
+          LInvList.Free;
+        end;
+      finally
+        LStateSvc.Free;
+      end;
+    finally
+      LUsers.Free;
     end;
   finally
     TDbHelper.Drop(LConn);

@@ -21,8 +21,9 @@
     per stat_def: seeded from stat_defs.default_value, then overwritten in
     chronological order by every non-undone stat change. Display names are
     resolved through TLocalizedTitleService using the supplied language tags.
-    GetCurrentInventory folds inventory_events per item: 'gain' adds, 'lose'
-    subtracts, 'modify' sets an absolute quantity. Items whose final quantity
+    GetCurrentInventory folds inventory_events by item_id: 'gain' adds,
+    'lose' subtracts, 'modify' sets an absolute quantity. Name and
+    description are resolved from inventory_items. Items whose final quantity
     is zero or negative are omitted from the returned snapshot (but the
     events stay in the database for audit). Item order in the result is
     first-seen across the non-undone event timeline.
@@ -33,7 +34,7 @@
     - System.Generics.Collections
     - Models.StatDefU, Models.StatChangeU, Models.InventoryEventU
     - Repositories.AdventuresU, Repositories.BooksU, Repositories.StatChangesU
-    - Repositories.InventoryEventsU
+    - Repositories.InventoryEventsU, Repositories.InventoryItemsU
     - Services.LocalizedTitleU
     - FireDAC.Comp.Client
 *******************************************************************************}
@@ -69,8 +70,12 @@ type
   ///   Current quantity of a single inventory item for an adventure.
   /// </summary>
   TInventoryItem = record
+    /// <summary>inventory_items.id this snapshot is for.</summary>
+    Id: Int64;
     /// <summary>Item display name as recorded by the player.</summary>
     Name: string;
+    /// <summary>Player-authored free-text description (may be empty).</summary>
+    Description: string;
     /// <summary>Net quantity after folding gain/lose/modify events.</summary>
     Quantity: Integer;
     /// <summary>Optional free-form note carried with the item.</summary>
@@ -108,12 +113,11 @@ type
 
     /// <summary>
     ///   Returns the current inventory for the adventure with quantities
-    ///   folded across the non-undone inventory_events timeline. 'gain' adds
-    ///   to the running quantity, 'lose' subtracts, and 'modify' sets an
-    ///   absolute value. Items with a final quantity of zero or less are
+    ///   folded by item_id across the non-undone inventory_events timeline.
+    ///   'gain' adds to the running quantity, 'lose' subtracts, and 'modify'
+    ///   sets an absolute value. Name and description are resolved from
+    ///   inventory_items. Items with a final quantity of zero or less are
     ///   omitted. Result order is first-seen across the event timeline.
-    ///   The Note field carries the note from the most recent event for
-    ///   that item.
     ///   Callers must Free the returned list.
     /// </summary>
     function GetCurrentInventory(AAdventureId: Int64): TList<TInventoryItem>;
@@ -150,6 +154,7 @@ uses
   Repositories.AdventuresU, Repositories.BooksU,
   Repositories.StatChangesU,
   Repositories.InventoryEventsU,
+  Repositories.InventoryItemsU,
   Repositories.SpellDefsU, Repositories.AdventureSpellsU,
   Models.SpellDefU,
   Services.LocalizedTitleU;
@@ -269,62 +274,72 @@ end;
 function TAdventureStateService.GetCurrentInventory(
   AAdventureId: Int64): TList<TInventoryItem>;
 var
-  LRepo: TInventoryEventsRepo;
+  LEventsRepo: TInventoryEventsRepo;
+  LItemsRepo: TInventoryItemsRepo;
   LEvents: TArray<TInventoryEvent>;
   LEvent: TInventoryEvent;
-  LOrder: TList<string>;
-  LQuantities: TDictionary<string, Integer>;
-  LNotes: TDictionary<string, string>;
-  LName: string;
+  LRows: TArray<TInventoryItemRow>;
+  LRow: TInventoryItemRow;
+  LMeta: TDictionary<Int64, TInventoryItemRow>;
+  LOrder: TList<Int64>;
+  LQuantities: TDictionary<Int64, Integer>;
+  LId: Int64;
   LQty: Integer;
   LItem: TInventoryItem;
 begin
   Result := TList<TInventoryItem>.Create;
-  LRepo := TInventoryEventsRepo.Create(FConn);
-  LOrder := TList<string>.Create;
-  LQuantities := TDictionary<string, Integer>.Create;
-  LNotes := TDictionary<string, string>.Create;
+  LEventsRepo := TInventoryEventsRepo.Create(FConn);
+  LItemsRepo  := TInventoryItemsRepo.Create(FConn);
+  LMeta := TDictionary<Int64, TInventoryItemRow>.Create;
+  LOrder := TList<Int64>.Create;
+  LQuantities := TDictionary<Int64, Integer>.Create;
   try
-    // Read events in chronological order with undone steps excluded.
-    LEvents := LRepo.ListByAdventure(AAdventureId, False);
+    // Build a metadata lookup keyed by inventory_items.id.
+    for LRow in LItemsRepo.ListByAdventure(AAdventureId) do
+      LMeta.AddOrSetValue(LRow.Id, LRow);
 
-    // Fold per item, remembering insertion order for stable output.
+    // Read events in chronological order with undone steps excluded.
+    // Fold by item_id, remembering insertion order for stable output.
+    LEvents := LEventsRepo.ListByAdventure(AAdventureId, False);
     for LEvent in LEvents do
     begin
-      if not LQuantities.ContainsKey(LEvent.ItemName) then
+      if not LQuantities.ContainsKey(LEvent.ItemId) then
       begin
-        LOrder.Add(LEvent.ItemName);
-        LQuantities.Add(LEvent.ItemName, 0);
+        LOrder.Add(LEvent.ItemId);
+        LQuantities.Add(LEvent.ItemId, 0);
       end;
       if SameText(LEvent.Kind, 'gain') then
-        LQuantities[LEvent.ItemName] := LQuantities[LEvent.ItemName] +
-          LEvent.Quantity
+        LQuantities[LEvent.ItemId] := LQuantities[LEvent.ItemId] + LEvent.Quantity
       else if SameText(LEvent.Kind, 'lose') then
-        LQuantities[LEvent.ItemName] := LQuantities[LEvent.ItemName] -
-          LEvent.Quantity
+        LQuantities[LEvent.ItemId] := LQuantities[LEvent.ItemId] - LEvent.Quantity
       else if SameText(LEvent.Kind, 'modify') then
-        LQuantities[LEvent.ItemName] := LEvent.Quantity;
-      // Note from the most recent event for that item wins.
-      LNotes.AddOrSetValue(LEvent.ItemName, LEvent.Note);
+        LQuantities[LEvent.ItemId] := LEvent.Quantity;
     end;
 
-    // Emit only items with a positive remaining quantity.
-    for LName in LOrder do
+    // Emit only items with a positive remaining quantity; resolve name +
+    // description from inventory_items metadata.
+    for LId in LOrder do
     begin
-      LQty := LQuantities[LName];
+      LQty := LQuantities[LId];
       if LQty <= 0 then
         Continue;
-      LItem.Name     := LName;
+      LItem := Default(TInventoryItem);
+      LItem.Id       := LId;
       LItem.Quantity := LQty;
-      if not LNotes.TryGetValue(LName, LItem.Note) then
-        LItem.Note := '';
+      if LMeta.TryGetValue(LId, LRow) then
+      begin
+        LItem.Name        := LRow.Name;
+        LItem.Description := LRow.Description;
+      end;
+      LItem.Note := '';
       Result.Add(LItem);
     end;
   finally
-    LNotes.Free;
     LQuantities.Free;
     LOrder.Free;
-    LRepo.Free;
+    LMeta.Free;
+    LItemsRepo.Free;
+    LEventsRepo.Free;
   end;
 end;
 
