@@ -182,8 +182,11 @@ end;
 
 procedure TAuthController.PostLogout;
 begin
-  RevokeRememberCookie;
+  // Stop the DMVC session FIRST: SessionStop clears the response cookie
+  // collection, so the remember-cookie clearing must happen AFTER it to
+  // survive into the response.
   Context.SessionStop(False);
+  RevokeRememberCookie;
   Redirect('/login');
 end;
 

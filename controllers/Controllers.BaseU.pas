@@ -191,8 +191,12 @@ begin
     end;
   end;
 
-  // Durable login: fall back to the persistent remember-me token.
-  if FCurrentUserId = 0 then
+  // Durable login: fall back to the persistent remember-me token. Skip on the
+  // logout endpoint so logging out does not first re-establish (and rotate)
+  // the very session being torn down, which would orphan a freshly issued
+  // token row.
+  if (FCurrentUserId = 0) and
+     not SameText(AContext.Request.PathInfo, '/logout') then
     TryRehydrateFromRememberCookie(AContext);
 end;
 

@@ -112,6 +112,12 @@ type
     ///   /login with expired=1 and a next pointing back at the page.
     /// </summary>
     [Test] procedure AnonymousProtectedRequestRedirectsWithNext;
+    /// <summary>
+    ///   Logout (even with only a remember cookie and no live session) sends a
+    ///   Set-Cookie clearing ff_remember AND revokes the token server-side, so
+    ///   the same token no longer authenticates afterwards.
+    /// </summary>
+    [Test] procedure LogoutClearsAndRevokesRememberCookie;
   end;
 
 implementation
@@ -768,6 +774,62 @@ begin
     Assert.AreEqual(302, LHttp.Response.ResponseCode);
     Assert.Contains(LHttp.Response.Location, 'expired=1');
     Assert.Contains(LHttp.Response.Location, 'next=');
+  finally
+    LHttp.Free;
+  end;
+end;
+
+procedure TPlaythroughE2ETests.LogoutClearsAndRevokesRememberCookie;
+var
+  LHttp: TIdHTTP;
+  LForm: TStringList;
+  LToken: string;
+begin
+  // Sign up to obtain a valid remember token.
+  LHttp := TIdHTTP.Create(nil);
+  LForm := TStringList.Create;
+  try
+    LHttp.AllowCookies := False;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException];
+    LForm.Add('username=logout_bob');
+    LForm.Add('password=secret123');
+    LHttp.Post(FBaseUrl + '/signup', LForm);
+    LToken := ExtractSetCookie(LHttp.Response.RawHeaders, 'ff_remember');
+    Assert.IsTrue(LToken <> '', 'signup should set ff_remember');
+  finally
+    LForm.Free;
+    LHttp.Free;
+  end;
+
+  // Log out carrying ONLY the remember cookie (simulates an expired memory
+  // session). The response must clear the cookie.
+  LHttp := TIdHTTP.Create(nil);
+  LForm := TStringList.Create;
+  try
+    LHttp.AllowCookies := False;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException];
+    LHttp.Request.CustomHeaders.AddValue('Cookie', 'ff_remember=' + LToken);
+    LHttp.Post(FBaseUrl + '/logout', LForm);
+    Assert.AreEqual(302, LHttp.Response.ResponseCode, 'logout should redirect');
+    Assert.IsTrue(LHttp.Response.RawHeaders.Text.Contains('ff_remember='),
+      'logout response should send a Set-Cookie clearing ff_remember');
+  finally
+    LForm.Free;
+    LHttp.Free;
+  end;
+
+  // The revoked token must no longer authenticate.
+  LHttp := TIdHTTP.Create(nil);
+  try
+    LHttp.AllowCookies := False;
+    LHttp.HandleRedirects := False;
+    LHttp.HTTPOptions := LHttp.HTTPOptions + [hoNoProtocolErrorException];
+    LHttp.Request.CustomHeaders.AddValue('Cookie', 'ff_remember=' + LToken);
+    LHttp.Get(FBaseUrl + '/');
+    Assert.AreEqual(302, LHttp.Response.ResponseCode,
+      'revoked remember token must not rehydrate a session');
   finally
     LHttp.Free;
   end;
