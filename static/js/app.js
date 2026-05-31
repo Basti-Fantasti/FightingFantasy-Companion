@@ -1,3 +1,17 @@
+// Timeline pagination: the page size is remembered per-browser in localStorage
+// and sent on every timeline refresh so the server returns the right slice.
+function ffTimelinePageSize() {
+  var n = parseInt(localStorage.getItem('ff_timeline_page_size'), 10);
+  return (n === 10 || n === 20 || n === 50) ? n : 20;
+}
+function ffRefreshTimeline() {
+  if (window.ffAdventureId) {
+    htmx.ajax('GET',
+      '/adventures/' + window.ffAdventureId + '/timeline?limit=' + ffTimelinePageSize(),
+      '#timeline-area');
+  }
+}
+
 document.body.addEventListener('showFlash', (e) => {
   const {type, message} = e.detail;
   const cls = {success:'is-success', error:'is-danger', info:'is-info', warning:'is-warning'}[type] || 'is-info';
@@ -19,9 +33,7 @@ document.body.addEventListener('graph-changed', () => {
 });
 
 document.body.addEventListener('step-logged', () => {
-  if (window.ffAdventureId) {
-    htmx.ajax('GET', '/adventures/' + window.ffAdventureId + '/timeline', '#timeline-area');
-  }
+  ffRefreshTimeline();
 });
 
 // Accessible tab switcher: wires any `[data-ff-tabs]` group to its `[role=tabpanel]`s
@@ -45,5 +57,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'ArrowLeft')  { activate((i - 1 + tabs.length) % tabs.length); tabs[(i - 1 + tabs.length) % tabs.length].focus(); }
       });
     });
+  });
+});
+
+// Initialise the timeline page-size selector from localStorage and re-fetch
+// when the preference differs from the server default or the user changes it.
+document.addEventListener('DOMContentLoaded', () => {
+  const sel = document.getElementById('timeline-page-size');
+  if (!sel) return;
+  const stored = ffTimelinePageSize();
+  sel.value = String(stored);
+  if (stored !== 20) ffRefreshTimeline();   // honour a non-default size on first paint
+  sel.addEventListener('change', () => {
+    localStorage.setItem('ff_timeline_page_size', sel.value);
+    ffRefreshTimeline();
   });
 });
