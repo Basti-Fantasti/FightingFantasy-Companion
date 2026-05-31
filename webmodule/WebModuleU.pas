@@ -68,12 +68,14 @@ uses
   Controllers.InventoryU,
   Controllers.DiceU,
   Controllers.GraphU,
-  Controllers.SpellsU;
+  Controllers.SpellsU,
+  Services.RememberTokenU;
 
 procedure TFFWebModule.WebModuleCreate(Sender: TObject);
 var
   LConnName: string;
   LCatalog: TBookCatalogService;
+  LRemember: TRememberTokenService;
 begin
   // Seed the global RNG once per WebModule so the dice roller (and any other
   // future random consumer) does not return the same sequence on every boot.
@@ -85,6 +87,14 @@ begin
   // can touch it. Runs once per WebModule (one per worker on Indy).
   LConnName := TMigrationRunner.CreateFileConnection(TAppConfig.DatabasePath);
   TMigrationRunner.RunOnConnection(LConnName);
+
+  // Drop remember-me tokens that have already expired (cheap, idempotent).
+  LRemember := TRememberTokenService.Create(LConnName);
+  try
+    LRemember.PurgeExpired;
+  finally
+    LRemember.Free;
+  end;
 
   // Load (or refresh) the seed book catalogue. Idempotent: re-running on
   // every boot keeps the database in sync with data/books_seed.yaml.

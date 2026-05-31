@@ -21,6 +21,7 @@
   "flash_deleted": "Gelöscht.",
   "flash_error": "Ein Fehler ist aufgetreten.",
   "flash_login_failed": "Falscher Benutzername oder falsches Passwort.",
+  "flash_session_expired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
   "flash_signup_taken": "Benutzername ist bereits vergeben.",
   "flash_concurrency": "Dieses Abenteuer wurde in einem anderen Tab geändert. Bitte neu laden.",
   "flash_no_current_step": "Logge zuerst einen Schritt, bevor du Werte änderst.",

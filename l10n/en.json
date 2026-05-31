@@ -21,6 +21,7 @@
   "flash_deleted": "Deleted.",
   "flash_error": "An error occurred.",
   "flash_login_failed": "Wrong username or password.",
+  "flash_session_expired": "Your session has expired. Please sign in again.",
   "flash_signup_taken": "Username is already taken.",
   "flash_concurrency": "This adventure changed in another tab. Reload to continue.",
   "flash_no_current_step": "Log a step first before changing stats.",
