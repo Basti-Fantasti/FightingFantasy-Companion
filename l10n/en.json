@@ -77,6 +77,8 @@
   "step_btn_log": "Log step",
   "tab_timeline": "Timeline",
   "tab_graph": "Graph",
+  "timeline_load_more": "Load more",
+  "timeline_page_size": "Per page",
   "stat_panel_title": "Stats",
   "inv_panel_title": "Inventory",
   "inv_add_item": "Add item",

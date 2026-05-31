@@ -77,6 +77,8 @@
   "step_btn_log": "Schritt aufzeichnen",
   "tab_timeline": "Verlauf",
   "tab_graph": "Graph",
+  "timeline_load_more": "Mehr laden",
+  "timeline_page_size": "Pro Seite",
   "stat_panel_title": "Werte",
   "inv_panel_title": "Inventar",
   "inv_add_item": "Gegenstand hinzufügen",
