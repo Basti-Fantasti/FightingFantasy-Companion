@@ -82,6 +82,24 @@ type
     /// <returns>Translated text, or empty string when the key is absent.</returns>
     function L10n(const AKey: string): string;
 
+    /// <summary>Reads the raw remember-me token from the request cookie ('' if absent).</summary>
+    function ReadRememberCookie: string;
+
+    /// <summary>
+    ///   Writes the persistent remember-me cookie (HttpOnly, SameSite=Lax,
+    ///   Secure behind an HTTPS proxy, 30-day retention).
+    /// </summary>
+    procedure SetRememberCookie(const ARawToken: string);
+
+    /// <summary>Expires the remember-me cookie on the client.</summary>
+    procedure ClearRememberCookie;
+
+    /// <summary>Issues a fresh remember-me token for the user and sets the cookie.</summary>
+    procedure IssueRememberCookie(AUserId: Int64);
+
+    /// <summary>Revokes the current remember-me token (DB + cookie). Logout helper.</summary>
+    procedure RevokeRememberCookie;
+
     /// <summary>Numeric id of the logged-in user; 0 when anonymous.</summary>
     property CurrentUserId: Int64 read FCurrentUserId;
 
@@ -94,13 +112,20 @@ type
 implementation
 
 uses
-  System.SysUtils, System.IOUtils,
+  System.SysUtils, System.IOUtils, System.DateUtils, System.NetEncoding,
+  Web.HTTPApp,
   MVCFramework.Logger, MVCFramework.HTMX,
-  AppConfigU;
+  AppConfigU, SafeRedirectU, Services.RememberTokenU,
+  Repositories.UsersU, Models.UserU;
 
 resourcestring
   SL10nFileNotFound = 'Translation file not found, falling back to default: %s';
   SNotAuthenticated = 'Authentication required';
+
+const
+  CMainConnection   = 'FFMain';   // matches the FireDAC def used by controllers
+  COOKIE_REMEMBER   = 'ff_remember';
+  COOKIE_TTL_DAYS   = 30;
 
 destructor TBaseController.Destroy;
 begin
@@ -176,22 +201,96 @@ begin
 end;
 
 procedure TBaseController.RequireLogin;
+var
+  LNext, LTarget: string;
 begin
-  if FCurrentUserId = 0 then
+  if FCurrentUserId <> 0 then
+    Exit;
+
+  if IsHTMXRequest then
+    LNext := SanitizeNextUrl(PathFromUrl(Context.Request.HXGetCurrentUrl))
+  else
+    LNext := SanitizeNextUrl(Context.Request.PathInfo);
+
+  LTarget := '/login?expired=1&next=' + TNetEncoding.URL.Encode(LNext);
+
+  if IsHTMXRequest then
   begin
-    if IsHTMXRequest then
-    begin
-      Context.Response.HXSetRedirect('/login');
-      raise EMVCException.Create(HTTP_STATUS.Unauthorized, SNotAuthenticated);
-    end
-    else
-      Redirect('/login');
-  end;
+    Context.Response.HXSetRedirect(LTarget);
+    raise EMVCException.Create(HTTP_STATUS.Unauthorized, SNotAuthenticated);
+  end
+  else
+    Redirect(LTarget);
 end;
 
 function TBaseController.IsHTMXRequest: Boolean;
 begin
   Result := Context.Request.IsHTMX;
+end;
+
+function TBaseController.ReadRememberCookie: string;
+begin
+  Result := Context.Request.Cookie(COOKIE_REMEMBER);
+end;
+
+procedure TBaseController.SetRememberCookie(const ARawToken: string);
+var
+  LCookie: TCookie;
+begin
+  LCookie := Context.Response.Cookies.Add;
+  LCookie.Name := COOKIE_REMEMBER;
+  LCookie.Value := ARawToken;
+  LCookie.Path := '/';
+  // Browser retention only; the authoritative expiry is the server-side row.
+  LCookie.Expires := IncDay(Now, COOKIE_TTL_DAYS);
+  LCookie.HttpOnly := True;
+  LCookie.SameSite := 'Lax';
+  LCookie.Secure :=
+    SameText(Context.Request.Headers['X-Forwarded-Proto'], 'https');
+end;
+
+procedure TBaseController.ClearRememberCookie;
+var
+  LCookie: TCookie;
+begin
+  LCookie := Context.Response.Cookies.Add;
+  LCookie.Name := COOKIE_REMEMBER;
+  LCookie.Value := '';
+  LCookie.Path := '/';
+  LCookie.Expires := EncodeDate(2000, 1, 1);   // in the past -> delete
+  LCookie.HttpOnly := True;
+end;
+
+procedure TBaseController.IssueRememberCookie(AUserId: Int64);
+var
+  LSvc: TRememberTokenService;
+  LRaw: string;
+begin
+  LSvc := TRememberTokenService.Create(CMainConnection);
+  try
+    LRaw := LSvc.Issue(AUserId);
+  finally
+    LSvc.Free;
+  end;
+  SetRememberCookie(LRaw);
+end;
+
+procedure TBaseController.RevokeRememberCookie;
+var
+  LRaw: string;
+  LSvc: TRememberTokenService;
+begin
+  LRaw := ReadRememberCookie;
+  if LRaw <> '' then
+  begin
+    LSvc := TRememberTokenService.Create(CMainConnection);
+    try
+      LSvc.Revoke(LRaw);
+    finally
+      LSvc.Free;
+    end;
+  end;
+  ClearRememberCookie;
 end;
 
 function TBaseController.RenderPage(const AViewName: string): string;
