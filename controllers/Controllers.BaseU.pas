@@ -175,6 +175,10 @@ begin
   ViewData['l10n'] := FL10n;
   ViewData['current_lang'] := LPrefLang;
 
+  // Expose the app version to every full page and HTMX fragment so the footer
+  // (and any future surface) can render it without per-controller wiring.
+  ViewData['app_version'] := TAppConfig.AppVersion;
+
   // Current user from session (populated by AuthController in Phase 3).
   FCurrentUserId := 0;
   FCurrentUsername := '';
