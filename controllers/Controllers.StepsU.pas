@@ -53,7 +53,8 @@ uses
   JsonDataObjects,
   Controllers.BaseU,
   Models.StepU,
-  Models.InventoryEventU;
+  Models.InventoryEventU,
+  Models.CombatRecordU;
 
 /// <summary>
 ///   Builds the view-model JSON array consumed by partials/_timeline.html
@@ -77,7 +78,8 @@ function BuildStepsArray(const ASteps: TArray<TStep>): TJsonArray; overload;
 /// </summary>
 function BuildStepsArray(const ASteps: TArray<TStep>;
   const AInventoryEvents: TArray<TInventoryEvent>;
-  ASpellCastsByStep: TDictionary<Int64, TArray<string>>): TJsonArray; overload;
+  ASpellCastsByStep: TDictionary<Int64, TArray<string>>;
+  const ACombats: TArray<TCombatRecord>): TJsonArray; overload;
 
 type
   /// <summary>
@@ -144,6 +146,7 @@ uses
   Repositories.AdventuresU,
   Repositories.StepsU,
   Repositories.InventoryEventsU,
+  Repositories.CombatRecordsU,
   Services.AdventureStateU,
   Services.SpellU;
 
@@ -159,12 +162,13 @@ resourcestring
 
 function BuildStepsArray(const ASteps: TArray<TStep>): TJsonArray;
 begin
-  Result := BuildStepsArray(ASteps, nil, nil);
+  Result := BuildStepsArray(ASteps, nil, nil, nil);
 end;
 
 function BuildStepsArray(const ASteps: TArray<TStep>;
   const AInventoryEvents: TArray<TInventoryEvent>;
-  ASpellCastsByStep: TDictionary<Int64, TArray<string>>): TJsonArray;
+  ASpellCastsByStep: TDictionary<Int64, TArray<string>>;
+  const ACombats: TArray<TCombatRecord>): TJsonArray;
 var
   LStep: TStep;
   LObj: TJsonObject;
@@ -175,6 +179,9 @@ var
   LEvent: TInventoryEvent;
   LCasts: TArray<string>;
   LName: string;
+  LCombatsArr: TJsonArray;
+  LCombatObj: TJsonObject;
+  LCombat: TCombatRecord;
 begin
   Result := TJsonArray.Create;
   for LStep in ASteps do
@@ -220,6 +227,19 @@ begin
         LSpellObj.S['display_name'] := LName;
       end;
     LObj.B['has_spells_cast'] := LSpellsArr.Count > 0;
+
+    // Combat sub-chips: one per fight anchored to this step. The template
+    // builds the label from enemy_name + defeated/remaining via l10n.
+    LCombatsArr := LObj.A['combats'];
+    for LCombat in ACombats do
+      if LCombat.StepId = LStep.Id then
+      begin
+        LCombatObj := LCombatsArr.AddObject;
+        LCombatObj.S['enemy_name'] := LCombat.EnemyName;
+        LCombatObj.B['defeated']   := SameText(LCombat.Outcome, 'defeated');
+        LCombatObj.I['remaining']  := LCombat.EnemyStaminaEnd;
+      end;
+    LObj.B['has_combats'] := LCombatsArr.Count > 0;
   end;
 end;
 
@@ -361,12 +381,14 @@ var
   LAdvRepo: TAdventuresRepo;
   LStepsRepo: TStepsRepo;
   LInvEventsRepo: TInventoryEventsRepo;
+  LCombatRepo: TCombatRecordsRepo;
   LStateSvc: TAdventureStateService;
   LSpellSvc: TSpellService;
   LAdv: TAdventure;
   LStep: TStep;
   LList: TArray<TStep>;
   LInvEvents: TArray<TInventoryEvent>;
+  LCombats: TArray<TCombatRecord>;
   LSpellCasts: TDictionary<Int64, TArray<string>>;
   LRespondedNotFound: Boolean;
   LCurrentLang: string;
@@ -444,6 +466,13 @@ begin
     LInvEventsRepo.Free;
   end;
 
+  LCombatRepo := TCombatRecordsRepo.Create(CMainConnection);
+  try
+    LCombats := LCombatRepo.ListByAdventure(AAdvId);
+  finally
+    LCombatRepo.Free;
+  end;
+
   LStateSvc := TAdventureStateService.Create(CMainConnection);
   try
     LSpellCasts := LStateSvc.GetSpellCastsByStep(AAdvId, LCurrentLang);
@@ -456,7 +485,7 @@ begin
 
   ViewData['adventure'] := BuildAdventureObj(LAdv);
   try
-    ViewData['steps'] := BuildStepsArray(LList, LInvEvents, LSpellCasts);
+    ViewData['steps'] := BuildStepsArray(LList, LInvEvents, LSpellCasts, LCombats);
   finally
     LSpellCasts.Free;
   end;

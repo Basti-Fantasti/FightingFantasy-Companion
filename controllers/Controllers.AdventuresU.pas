@@ -137,7 +137,9 @@ uses
   Repositories.DiceRollsU,
   Repositories.SpellDefsU, Repositories.BookStartingItemsU,
   Repositories.InventoryEventsU,
+  Repositories.CombatRecordsU,
   Models.InventoryEventU,
+  Models.CombatRecordU,
   Services.AdventureStateU,
   Services.AdventureCreateU,
   Services.LocalizedTitleU,
@@ -616,7 +618,9 @@ var
   LSpellObj: TJsonObject;
   LSpellConsumedAny: Boolean;
   LInvEventsRepo: TInventoryEventsRepo;
+  LCombatRepo: TCombatRecordsRepo;
   LInvEvents: TArray<TInventoryEvent>;
+  LCombats: TArray<TCombatRecord>;
   LSpellCasts: TDictionary<Int64, TArray<string>>;
   LTotal: Integer;
 begin
@@ -750,6 +754,13 @@ begin
     LInvEventsRepo.Free;
   end;
 
+  LCombatRepo := TCombatRecordsRepo.Create(CMainConnection);
+  try
+    LCombats := LCombatRepo.ListByAdventure(LAdv.Id);
+  finally
+    LCombatRepo.Free;
+  end;
+
   LAdvObj := TJsonObject.Create;
   LAdvObj.L['id']           := LAdv.Id;
   LAdvObj.S['title']        := LAdv.Title;
@@ -758,7 +769,7 @@ begin
   LAdvObj.L['last_step_id'] := LAdv.LastStepId;
 
   try
-    LStepsArr := BuildStepsArray(LStepList, LInvEvents, LSpellCasts);
+    LStepsArr := BuildStepsArray(LStepList, LInvEvents, LSpellCasts, LCombats);
   finally
     LSpellCasts.Free;
   end;
@@ -853,11 +864,13 @@ var
   LAdvRepo: TAdventuresRepo;
   LStepsRepo: TStepsRepo;
   LInvEventsRepo: TInventoryEventsRepo;
+  LCombatRepo: TCombatRecordsRepo;
   LStateSvc: TAdventureStateService;
   LAdv: TAdventure;
   LAdvObj: TJsonObject;
   LStepList: TArray<TStep>;
   LInvEvents: TArray<TInventoryEvent>;
+  LCombats: TArray<TCombatRecord>;
   LSpellCasts: TDictionary<Int64, TArray<string>>;
   LCurrentLang: string;
   LLimit, LOffset, LTotal: Integer;
@@ -907,6 +920,13 @@ begin
     LInvEventsRepo.Free;
   end;
 
+  LCombatRepo := TCombatRecordsRepo.Create(CMainConnection);
+  try
+    LCombats := LCombatRepo.ListByAdventure(Id);
+  finally
+    LCombatRepo.Free;
+  end;
+
   LStateSvc := TAdventureStateService.Create(CMainConnection);
   try
     LSpellCasts := LStateSvc.GetSpellCastsByStep(Id, LCurrentLang);
@@ -923,7 +943,7 @@ begin
 
   ViewData['adventure'] := LAdvObj;
   try
-    ViewData['steps'] := BuildStepsArray(LStepList, LInvEvents, LSpellCasts);
+    ViewData['steps'] := BuildStepsArray(LStepList, LInvEvents, LSpellCasts, LCombats);
   finally
     LSpellCasts.Free;
   end;
