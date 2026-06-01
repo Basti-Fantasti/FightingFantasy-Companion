@@ -58,15 +58,6 @@ type
       out AAdv: TAdventure): Boolean;
 
     /// <summary>
-    ///   Returns the localised display name of a stat (e.g. 'skill' ->
-    ///   'Geschick' for de / 'Skill' for en) by walking the stat_defs and
-    ///   stat_def_titles tables for the given book. Falls back to the raw
-    ///   machine name when no translation is found.
-    /// </summary>
-    function ResolveStatName(ABookId: Int64;
-      const AStatName: string): string;
-
-    /// <summary>
     ///   Populates the ViewData keys shared by GetModal, PostPreview, and
     ///   PostCommit: the two labelled stat headers, the preview/commit/roll
     ///   URLs, and last_step_id.
@@ -136,6 +127,47 @@ const
 resourcestring
   SAdventureGone = 'Adventure not found.';
 
+{ --- unit-level helpers --- }
+
+/// <summary>
+///   Returns the localised display name of a stat (e.g. 'skill' ->
+///   'Geschick' for de / 'Skill' for en) by walking the stat_defs and
+///   stat_def_titles tables via the provided <c>ABooks</c> repo.
+///   Falls back to <c>AStatName</c> when no translation is found.
+/// </summary>
+function ResolveStatName(ABooks: TBooksRepo; ABookId: Int64;
+  const AStatName, ACurrentLang, ADefaultLang: string): string;
+var
+  LDefs: TArray<TStatDef>;
+  LDef: TStatDef;
+  LTitles: TArray<TStatDefTitle>;
+  LTitle: TStatDefTitle;
+  LDict: TDictionary<string, string>;
+  LDefId: Int64;
+begin
+  Result := AStatName;
+  LDefId := 0;
+  LDefs := ABooks.GetStatDefs(ABookId);
+  for LDef in LDefs do
+    if SameText(LDef.Name, AStatName) then
+    begin
+      LDefId := LDef.Id;
+      Break;
+    end;
+  if LDefId = 0 then
+    Exit;
+  LDict := TDictionary<string, string>.Create;
+  try
+    LTitles := ABooks.GetStatDefTitles(LDefId);
+    for LTitle in LTitles do
+      LDict.AddOrSetValue(LTitle.Lang, LTitle.DisplayName);
+    Result := TLocalizedTitleService.Pick(LDict, ACurrentLang, ADefaultLang,
+      AStatName);
+  finally
+    LDict.Free;
+  end;
+end;
+
 { TCombatController }
 
 function TCombatController.TryLoadOwnedAdventure(AAdvId: Int64;
@@ -164,52 +196,25 @@ begin
   Result := True;
 end;
 
-function TCombatController.ResolveStatName(ABookId: Int64;
-  const AStatName: string): string;
+procedure TCombatController.SeedCommonViewData(const AAdv: TAdventure);
 var
   LBooks: TBooksRepo;
-  LDefs: TArray<TStatDef>;
-  LDef: TStatDef;
-  LTitles: TArray<TStatDefTitle>;
-  LTitle: TStatDefTitle;
-  LDict: TDictionary<string, string>;
-  LDefId: Int64;
+  LCurrentLang: string;
 begin
-  Result := AStatName;
-  LDefId := 0;
+  LCurrentLang := ViewData['current_lang'].AsString;
   LBooks := TBooksRepo.Create(CMainConnection);
   try
-    LDefs := LBooks.GetStatDefs(ABookId);
-    for LDef in LDefs do
-      if SameText(LDef.Name, AStatName) then
-      begin
-        LDefId := LDef.Id;
-        Break;
-      end;
-    if LDefId = 0 then
-      Exit;
-    LDict := TDictionary<string, string>.Create;
-    try
-      LTitles := LBooks.GetStatDefTitles(LDefId);
-      for LTitle in LTitles do
-        LDict.AddOrSetValue(LTitle.Lang, LTitle.DisplayName);
-      Result := TLocalizedTitleService.Pick(LDict,
-        ViewData['current_lang'].AsString, TAppConfig.DefaultLanguage,
-        AStatName);
-    finally
-      LDict.Free;
-    end;
+    ViewData['enemy_skill_label'] :=
+      Format(L10n('combat_enemy_stat_fmt'),
+        [ResolveStatName(LBooks, AAdv.BookId, 'skill',
+          LCurrentLang, TAppConfig.DefaultLanguage)]);
+    ViewData['enemy_stamina_label'] :=
+      Format(L10n('combat_enemy_stat_fmt'),
+        [ResolveStatName(LBooks, AAdv.BookId, 'stamina',
+          LCurrentLang, TAppConfig.DefaultLanguage)]);
   finally
     LBooks.Free;
   end;
-end;
-
-procedure TCombatController.SeedCommonViewData(const AAdv: TAdventure);
-begin
-  ViewData['enemy_skill_label'] :=
-    Format(L10n('combat_enemy_stat_fmt'), [ResolveStatName(AAdv.BookId, 'skill')]);
-  ViewData['enemy_stamina_label'] :=
-    Format(L10n('combat_enemy_stat_fmt'), [ResolveStatName(AAdv.BookId, 'stamina')]);
   ViewData['preview_url'] := '/adventures/' + IntToStr(AAdv.Id) + '/combat/preview';
   ViewData['commit_url']  := '/adventures/' + IntToStr(AAdv.Id) + '/combat';
   ViewData['roll_url']    := '/adventures/' + IntToStr(AAdv.Id) + '/roll';
@@ -259,7 +264,7 @@ begin
   if LNew < 0 then LNew := 0;
 
   SeedCommonViewData(LAdv);
-  ViewData['enemy_name']          := AEnemyName;
+  ViewData['enemy_name']          := Trim(AEnemyName);
   ViewData['enemy_skill']         := Trim(AEnemySkill);
   ViewData['enemy_stamina_start'] := Trim(AStaminaStart);
   ViewData['working']             := IntToStr(LNew);
@@ -311,7 +316,10 @@ begin
   else
     LEnd := StrToIntDef(Trim(AWorking), 0);
   if LEnd < 0 then LEnd := 0;
-  if LEnd <= 0 then LOutcome := 'defeated' else LOutcome := 'fled';
+  if (LStart > 0) and (LEnd <= 0) then
+    LOutcome := 'defeated'
+  else
+    LOutcome := 'fled';
 
   LCombatRepo := TCombatRecordsRepo.Create(CMainConnection);
   try
