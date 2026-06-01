@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inventory items now have a stable identity and an optional, player-authored description. Items are stored in a new `inventory_items` table (existing inventory is migrated automatically), so renaming an item or editing its description no longer rewrites your playthrough history.
 - Add and edit inventory items through modals, mirroring the stat editor: a "+ Gegenstand" button opens an add dialog (name, quantity, description); clicking an item opens a dialog to view/edit its description, fix a typo in its name, adjust the quantity, or remove it.
 - A "Kampf" button on the play page opens a combat modal to track an enemy's STAMINA countdown, with in-modal 2d6 and 1d6 rolls. Confirming records a structured fight against the current step, flags the step as a combat encounter, and displays the fight as a chip in the timeline.
+- Per-book notes ("Notizen" tab) that persist across every run of a book, each optionally tagged with a section number.
+- The next-step field is highlighted when you re-enter a section already visited in the current run, giving an immediate visual warning.
+- A "previous runs here" panel on the play page shows what other runs of the same book did at the current section (next chapter, fights, section notes), and updates live as you advance.
 
 ### Changed
 - Reworked the inventory panel: the inline add form and the inline delete button were replaced by the item modals above. Deleting an item now happens from the item dialog.
