@@ -96,6 +96,13 @@ type
     procedure SetFlagItem(AStepId: Int64; AValue: Boolean);
 
     /// <summary>
+    ///   Sets the flag_fight marker on a single step row. Called by the combat
+    ///   controller when a fight is committed against the current step so the
+    ///   timeline icon reflects that the step carries a combat.
+    /// </summary>
+    procedure SetFlagFight(AStepId: Int64; AValue: Boolean);
+
+    /// <summary>
     ///   Loads a step by id.
     /// </summary>
     /// <exception cref="EStepNotFound">When no row matches.</exception>
@@ -396,6 +403,21 @@ begin
   LC := NewConn(FConn);
   try
     LC.ExecSQL('UPDATE steps SET flag_item=:v WHERE id=:i',
+      [LValue, AStepId]);
+  finally
+    LC.Free;
+  end;
+end;
+
+procedure TStepsRepo.SetFlagFight(AStepId: Int64; AValue: Boolean);
+var
+  LC: TFDConnection;
+  LValue: Integer;
+begin
+  if AValue then LValue := 1 else LValue := 0;
+  LC := NewConn(FConn);
+  try
+    LC.ExecSQL('UPDATE steps SET flag_fight=:v WHERE id=:i',
       [LValue, AStepId]);
   finally
     LC.Free;

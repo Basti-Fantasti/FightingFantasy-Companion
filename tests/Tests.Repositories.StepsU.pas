@@ -41,6 +41,7 @@ type
     [Test] procedure NormalInsert_StillProducesKindNormal;
     [Test] procedure PagedReturnsNewestFirstSlice;
     [Test] procedure CountByAdventureCountsRows;
+    [Test] procedure SetFlagFightFlipsFlag;
   end;
 
 implementation
@@ -343,6 +344,31 @@ begin
       'include-undone unchanged');
     Assert.AreEqual<Integer>(2, LSteps.CountByAdventure(LAid, False),
       'exclude-undone drops the soft-deleted row');
+  finally
+    LSteps.Free;
+    TDbHelper.Drop(LDb);
+  end;
+end;
+
+procedure TStepsRepoTests.SetFlagFightFlipsFlag;
+var
+  LDb: string;
+  LSteps: TStepsRepo;
+  LAid, LId: Int64;
+  LStep: TStep;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LSteps := TStepsRepo.Create(LDb);
+  try
+    MakeAdventure(LDb, LAid);
+    LId := LSteps.Insert(LAid, 0, 10, '', False, False, False);
+
+    LStep := LSteps.GetById(LId);
+    Assert.IsFalse(LStep.FlagFight, 'fresh step should not be flagged fight');
+
+    LSteps.SetFlagFight(LId, True);
+    LStep := LSteps.GetById(LId);
+    Assert.IsTrue(LStep.FlagFight, 'after SetFlagFight(True)');
   finally
     LSteps.Free;
     TDbHelper.Drop(LDb);
