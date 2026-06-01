@@ -70,6 +70,7 @@ uses
   Controllers.DiceU,
   Controllers.GraphU,
   Controllers.SpellsU,
+  Controllers.NotesU,
   Services.RememberTokenU;
 
 procedure TFFWebModule.WebModuleCreate(Sender: TObject);
@@ -128,6 +129,7 @@ begin
   FMVC.AddController(TDiceController);
   FMVC.AddController(TGraphController);
   FMVC.AddController(TSpellsController);
+  FMVC.AddController(TNotesController);
 end;
 
 procedure TFFWebModule.WebModuleDestroy(Sender: TObject);

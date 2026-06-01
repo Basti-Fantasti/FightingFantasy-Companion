@@ -38,6 +38,7 @@
     <div class="ff-tabs" role="tablist" data-ff-tabs>
       <button type="button" role="tab" id="tab-timeline" aria-controls="panel-timeline" aria-selected="true">{{:l10n.tab_timeline}}</button>
       <button type="button" role="tab" id="tab-graph"    aria-controls="panel-graph"    aria-selected="false">{{:l10n.tab_graph}}</button>
+      <button type="button" role="tab" id="tab-notes" aria-controls="panel-notes" aria-selected="false">{{:l10n.tab_notes}}</button>
     </div>
     <div id="panel-timeline" class="ff-tabpanel" role="tabpanel" aria-labelledby="tab-timeline">
       <div class="field is-grouped is-justify-content-flex-end mb-2">
@@ -57,6 +58,8 @@
     <div id="panel-graph" class="ff-tabpanel" role="tabpanel" aria-labelledby="tab-graph" hidden>
       {{include "../../partials/_graph_tab.html"}}
     </div>
+    <div id="panel-notes" class="ff-tabpanel" role="tabpanel" aria-labelledby="tab-notes" hidden
+         hx-get="/adventures/{{:adventure.id}}/notes" hx-trigger="load" hx-swap="innerHTML"></div>
   </div>
 </div>
 <div id="modal-host"></div>
