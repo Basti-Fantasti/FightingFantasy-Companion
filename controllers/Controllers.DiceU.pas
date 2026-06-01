@@ -50,7 +50,8 @@ type
     [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure Roll(AdvId: Int64;
-      [MVCFromContentField('expression', '2d6')] AExpression: string);
+      [MVCFromContentField('expression', '2d6')] AExpression: string;
+      [MVCFromContentField('compact', '')] ACompact: string);
   end;
 
 implementation
@@ -96,7 +97,8 @@ end;
 
 { TDiceController }
 
-procedure TDiceController.Roll(AdvId: Int64; AExpression: string);
+procedure TDiceController.Roll(AdvId: Int64; AExpression: string;
+  ACompact: string);
 var
   LAdvRepo: TAdventuresRepo;
   LDiceRepo: TDiceRollsRepo;
@@ -173,7 +175,12 @@ begin
   ViewData['last_roll']    := LLastRoll;
   ViewData['recent_rolls'] := LRecentArr;
 
-  Render(RenderView('partials/_dice_panel'));
+  // The combat modal rolls with compact=1 and swaps a small inline fragment
+  // into #combat-dice; the sidebar dice panel uses the default full render.
+  if Trim(ACompact) <> '' then
+    Render(RenderView('partials/_dice_roll_inline'))
+  else
+    Render(RenderView('partials/_dice_panel'));
 end;
 
 end.
