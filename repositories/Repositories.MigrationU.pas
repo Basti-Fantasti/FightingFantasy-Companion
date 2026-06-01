@@ -208,7 +208,7 @@ const
       'UNIQUE(adventure_id, name COLLATE NOCASE))'
   );
 
-  SQL_INDICES: array[0..11] of string = (
+  SQL_INDICES: array[0..13] of string = (
     'CREATE INDEX IF NOT EXISTS idx_steps_adv_seq ON steps(adventure_id, seq)',
     'CREATE INDEX IF NOT EXISTS idx_stat_changes_step ON stat_changes(step_id)',
     'CREATE INDEX IF NOT EXISTS idx_inv_events_step ON inventory_events(step_id)',
@@ -221,6 +221,8 @@ const
     'CREATE INDEX IF NOT EXISTS idx_book_starting_items    ON book_starting_items(book_id, ord)',
     'CREATE INDEX IF NOT EXISTS idx_book_starting_item_titles ON book_starting_item_titles(starting_item_id, lang)'
     ,'CREATE INDEX IF NOT EXISTS idx_inventory_items_adv ON inventory_items(adventure_id)'
+    ,'CREATE INDEX IF NOT EXISTS idx_combat_step ON combat_records(step_id)'
+    ,'CREATE INDEX IF NOT EXISTS idx_combat_adv ON combat_records(adventure_id)'
   );
 
   // 11th table held separately so the SQL_SCHEMA array stays balanced.
@@ -231,6 +233,19 @@ const
     'expression TEXT NOT NULL, ' +
     'result INTEGER NOT NULL, ' +
     'rolled_at TEXT NOT NULL)';
+
+  // Combat records (Spec B): one row per resolved fight, anchored to a step.
+  // Held separately so the SQL_SCHEMA array stays balanced, like SQL_DICE.
+  SQL_COMBAT = 'CREATE TABLE IF NOT EXISTS combat_records (' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+    'adventure_id INTEGER NOT NULL REFERENCES adventures(id) ON DELETE CASCADE, ' +
+    'step_id INTEGER NOT NULL REFERENCES steps(id) ON DELETE CASCADE, ' +
+    'enemy_name TEXT NOT NULL, ' +
+    'enemy_skill INTEGER NOT NULL DEFAULT 0, ' +
+    'enemy_stamina_start INTEGER NOT NULL, ' +
+    'enemy_stamina_end INTEGER NOT NULL, ' +
+    'outcome TEXT NOT NULL DEFAULT ''defeated'' CHECK(outcome IN (''defeated'',''fled'')), ' +
+    'created_at TEXT NOT NULL)';
 
   FFMAIN_CONN_NAME = 'FFMain';
 
@@ -297,6 +312,7 @@ begin
     for LStmt in SQL_SCHEMA do
       LConn.ExecSQL(LStmt);
     LConn.ExecSQL(SQL_DICE);
+    LConn.ExecSQL(SQL_COMBAT);
     for LStmt in SQL_INDICES do
       LConn.ExecSQL(LStmt);
     EnsureInventoryItemId(LConn);
