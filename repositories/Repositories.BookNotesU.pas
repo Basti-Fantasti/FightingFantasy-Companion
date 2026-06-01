@@ -177,7 +177,8 @@ begin
       LQ.Next;
     end;
   finally
-    LQ.Free; LC.Free;
+    LQ.Free;
+    LC.Free;
   end;
 end;
 
@@ -203,7 +204,8 @@ begin
       LQ.Next;
     end;
   finally
-    LQ.Free; LC.Free;
+    LQ.Free;
+    LC.Free;
   end;
 end;
 

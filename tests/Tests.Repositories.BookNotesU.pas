@@ -143,6 +143,8 @@ begin
     Assert.AreEqual<Integer>(1, Length(LRepo.ListBySection(LUid, LBid, 40)));
     Assert.AreEqual('at 40', LRepo.ListBySection(LUid, LBid, 40)[0].Body);
     Assert.AreEqual<Integer>(0, Length(LRepo.ListBySection(LUid, LBid, 99)));
+    Assert.AreEqual<Integer>(0, Length(LRepo.ListBySection(LUid, LBid, 0)),
+      'a NULL-section note must not match a numeric section query');
   finally
     LRepo.Free; TDbHelper.Drop(LDb);
   end;
