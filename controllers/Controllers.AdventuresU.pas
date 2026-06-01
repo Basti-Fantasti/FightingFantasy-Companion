@@ -120,6 +120,16 @@ type
     [MVCHTTPMethod([httpGET])]
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure Timeline(Id: Int64);
+
+    /// <summary>
+    ///   HTMX fragment: what previous runs of this book did at the current
+    ///   section (decisions, fights, section notes). Auto-refreshed by the
+    ///   #prior-decisions panel on load and step-logged.
+    /// </summary>
+    [MVCPath('/adventures/($Id)/prior-decisions')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure GetPriorDecisions(Id: Int64);
   end;
 
 implementation
@@ -143,6 +153,7 @@ uses
   Services.AdventureStateU,
   Services.AdventureCreateU,
   Services.LocalizedTitleU,
+  Services.PriorDecisionsU,
   Controllers.StepsU;
 
 const
@@ -958,6 +969,93 @@ begin
     Render(RenderView('partials/_timeline_more'))
   else
     Render(RenderView('partials/_timeline'));
+end;
+
+procedure TAdventuresController.GetPriorDecisions(Id: Int64);
+var
+  LAdvRepo: TAdventuresRepo;
+  LStateSvc: TAdventureStateService;
+  LPriorSvc: TPriorDecisionsService;
+  LAdv: TAdventure;
+  LSection: Integer;
+  LInsight: TPriorInsight;
+  LDec: TPriorDecision;
+  LFight: TPriorFight;
+  LNote: string;
+  LDecArr, LFightArr, LNotesArr: TJsonArray;
+  LObj: TJsonObject;
+begin
+  RequireLogin;
+
+  LAdvRepo := TAdventuresRepo.Create(CMainConnection);
+  try
+    if not LAdvRepo.TryGetById(Id, LAdv) then
+    begin
+      Context.Response.StatusCode := HTTP_STATUS.NotFound;
+      Render(SAdventureGone);
+      Exit;
+    end;
+    if LAdv.UserId <> CurrentUserId then
+    begin
+      Context.Response.StatusCode := HTTP_STATUS.NotFound;
+      Render(SAdventureGone);
+      Exit;
+    end;
+  finally
+    LAdvRepo.Free;
+  end;
+
+  LStateSvc := TAdventureStateService.Create(CMainConnection);
+  try
+    LSection := LStateSvc.GetCurrentSection(LAdv.Id);
+  finally
+    LStateSvc.Free;
+  end;
+
+  LPriorSvc := TPriorDecisionsService.Create(CMainConnection);
+  try
+    LInsight := LPriorSvc.Build(LAdv.UserId, LAdv.BookId, LAdv.Id, LSection);
+  finally
+    LPriorSvc.Free;
+  end;
+
+  LDecArr := TJsonArray.Create;
+  for LDec in LInsight.Decisions do
+  begin
+    LObj := LDecArr.AddObject;
+    LObj.S['run_title']   := LDec.RunTitle;
+    LObj.I['to_section']  := LDec.ToSection;
+    LObj.S['note']        := LDec.Note;
+    LObj.B['is_this_run'] := LDec.IsThisRun;
+  end;
+
+  LFightArr := TJsonArray.Create;
+  for LFight in LInsight.Fights do
+  begin
+    LObj := LFightArr.AddObject;
+    LObj.S['run_title']   := LFight.RunTitle;
+    LObj.S['enemy_name']  := LFight.EnemyName;
+    if SameText(LFight.Outcome, 'defeated') then
+      LObj.S['outcome_display'] := L10n('combat_defeated_chip')
+    else
+      LObj.S['outcome_display'] := L10n('combat_fled_chip');
+    LObj.B['is_this_run'] := LFight.IsThisRun;
+  end;
+
+  LNotesArr := TJsonArray.Create;
+  for LNote in LInsight.SectionNotes do
+    LNotesArr.AddObject.S['body'] := LNote;
+
+  ViewData['section']           := IntToStr(LInsight.Section);
+  ViewData['has_any']           := LInsight.HasAny;
+  ViewData['has_decisions']     := LDecArr.Count > 0;
+  ViewData['has_fights']        := LFightArr.Count > 0;
+  ViewData['has_section_notes'] := LNotesArr.Count > 0;
+  ViewData['decisions']         := LDecArr;
+  ViewData['fights']            := LFightArr;
+  ViewData['section_notes']     := LNotesArr;
+
+  Render(RenderView('partials/_prior_decisions'));
 end;
 
 end.

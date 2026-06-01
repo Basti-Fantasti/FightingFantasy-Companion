@@ -35,6 +35,10 @@
   </div>
   <div class="column">
     {{include "../../partials/_step_form.html"}}
+    <div id="prior-decisions"
+         hx-get="/adventures/{{:adventure.id}}/prior-decisions"
+         hx-trigger="load, step-logged from:body"
+         hx-swap="innerHTML"></div>
     <div class="ff-tabs" role="tablist" data-ff-tabs>
       <button type="button" role="tab" id="tab-timeline" aria-controls="panel-timeline" aria-selected="true">{{:l10n.tab_timeline}}</button>
       <button type="button" role="tab" id="tab-graph"    aria-controls="panel-graph"    aria-selected="false">{{:l10n.tab_graph}}</button>

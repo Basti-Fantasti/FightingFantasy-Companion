@@ -1,0 +1,29 @@
+<div class="box ff-charsheet">
+  <h3 class="ff-section-head">{{:l10n.prior_title}} &sect;{{:section}}</h3>
+  {{if has_any}}
+    {{if has_decisions}}
+    <p class="has-text-weight-semibold">{{:l10n.prior_next_chapter}}</p>
+    <ul>
+      {{for d in decisions}}
+      <li>{{:d.run_title}}{{if d.is_this_run}} <span class="tag is-light">{{:l10n.prior_this_run}}</span>{{endif}}: &sect;{{:d.to_section}}{{if d.note}} &mdash; <span class="has-text-grey">{{:d.note}}</span>{{endif}}</li>
+      {{endfor}}
+    </ul>
+    {{endif}}
+    {{if has_fights}}
+    <p class="has-text-weight-semibold mt-2">{{:l10n.prior_fights_at}}</p>
+    <ul>
+      {{for f in fights}}
+      <li>{{:f.run_title}}{{if f.is_this_run}} <span class="tag is-light">{{:l10n.prior_this_run}}</span>{{endif}}: &#9876; {{:f.enemy_name}} ({{:f.outcome_display}})</li>
+      {{endfor}}
+    </ul>
+    {{endif}}
+    {{if has_section_notes}}
+    <p class="has-text-weight-semibold mt-2">{{:l10n.prior_notes_at}}</p>
+    <ul>
+      {{for nb in section_notes}}<li class="has-text-grey">{{:nb.body}}</li>{{endfor}}
+    </ul>
+    {{endif}}
+  {{else}}
+    <p class="has-text-grey">{{:l10n.prior_empty}}</p>
+  {{endif}}
+</div>
