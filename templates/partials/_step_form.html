@@ -9,6 +9,7 @@
     <div class="control is-expanded">
       <label class="label" for="step-to">{{:l10n.step_form_to}}</label>
       <input id="step-to" class="input ff-numeric" name="to_section" type="number" inputmode="numeric" pattern="[0-9]*" min="1" required autofocus>
+      <p id="reentry-hint" class="help is-danger" hidden data-fmt="{{:l10n.reentry_warning_fmt}}"></p>
     </div>
   </div>
   <div class="field">

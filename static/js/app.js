@@ -73,3 +73,37 @@ document.addEventListener('DOMContentLoaded', () => {
     ffRefreshTimeline();
   });
 });
+
+// Re-entry highlight: a section the player has already moved TO this run is
+// flagged live as they type the next-step target. The map (section -> seqs)
+// is fetched from the server (the timeline is paginated, so the DOM alone is
+// not a reliable source) on load and after every logged step.
+window.ffVisitedSections = {};
+function ffUpdateReentryHint() {
+  var input = document.getElementById('step-to');
+  var hint = document.getElementById('reentry-hint');
+  if (!input || !hint) return;
+  var seqs = window.ffVisitedSections[input.value.trim()];
+  if (input.value.trim() !== '' && seqs && seqs.length) {
+    input.classList.add('is-danger');
+    var labels = seqs.map(function (s) { return '#' + s; }).join(', ');
+    hint.textContent = (hint.dataset.fmt || 'Already visited (step %s)').replace('%s', labels);
+    hint.hidden = false;
+  } else {
+    input.classList.remove('is-danger');
+    hint.hidden = true;
+  }
+}
+function ffRefreshVisited() {
+  if (!window.ffAdventureId) return;
+  fetch('/adventures/' + window.ffAdventureId + '/visited-sections.json')
+    .then(function (r) { return r.ok ? r.json() : {}; })
+    .then(function (d) { window.ffVisitedSections = d || {}; ffUpdateReentryHint(); })
+    .catch(function () { /* leave the last good map in place */ });
+}
+// Delegated input listener survives HTMX swaps of the step form.
+document.addEventListener('input', function (e) {
+  if (e.target && e.target.id === 'step-to') ffUpdateReentryHint();
+});
+document.body.addEventListener('step-logged', ffRefreshVisited);
+document.addEventListener('DOMContentLoaded', ffRefreshVisited);

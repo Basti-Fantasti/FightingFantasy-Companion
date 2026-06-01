@@ -130,6 +130,16 @@ type
     [MVCHTTPMethod([httpGET])]
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure GetPriorDecisions(Id: Int64);
+
+    /// <summary>
+    ///   JSON map of section -> [step seq numbers] for the non-undone,
+    ///   non-setup steps of this adventure. Consumed by app.js to highlight
+    ///   the next-step field when the player re-enters a visited section.
+    /// </summary>
+    [MVCPath('/adventures/($Id)/visited-sections.json')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCProduces(TMVCMediaType.APPLICATION_JSON)]
+    procedure VisitedSections(Id: Int64);
   end;
 
 implementation
@@ -1056,6 +1066,59 @@ begin
   ViewData['section_notes']     := LNotesArr;
 
   Render(RenderView('partials/_prior_decisions'));
+end;
+
+procedure TAdventuresController.VisitedSections(Id: Int64);
+var
+  LAdvRepo: TAdventuresRepo;
+  LStepsRepo: TStepsRepo;
+  LAdv: TAdventure;
+  LSteps: TArray<TStep>;
+  LStep: TStep;
+  LPayload: TJsonObject;
+begin
+  RequireLogin;
+
+  LAdvRepo := TAdventuresRepo.Create(CMainConnection);
+  try
+    if not LAdvRepo.TryGetById(Id, LAdv) then
+    begin
+      Context.Response.StatusCode := HTTP_STATUS.NotFound;
+      Render(SAdventureGone);
+      Exit;
+    end;
+    if LAdv.UserId <> CurrentUserId then
+    begin
+      Context.Response.StatusCode := HTTP_STATUS.NotFound;
+      Render(SAdventureGone);
+      Exit;
+    end;
+  finally
+    LAdvRepo.Free;
+  end;
+
+  LStepsRepo := TStepsRepo.Create(CMainConnection);
+  try
+    LSteps := LStepsRepo.ListByAdventureAsc(Id, False);
+  finally
+    LStepsRepo.Free;
+  end;
+
+  LPayload := TJsonObject.Create;
+  try
+    for LStep in LSteps do
+    begin
+      if SameText(LStep.Kind, 'setup') or (LStep.ToSection <= 0) then
+        Continue;
+      // JsonDataObjects' A[key] getter auto-creates the array on first access,
+      // so repeated to_section values accumulate their seqs under one key.
+      LPayload.A[IntToStr(LStep.ToSection)].Add(LStep.Seq);
+    end;
+    Context.Response.ContentType := TMVCMediaType.APPLICATION_JSON;
+    Render(LPayload.ToJSON);
+  finally
+    LPayload.Free;
+  end;
 end;
 
 end.
