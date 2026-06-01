@@ -68,6 +68,7 @@ uses
   Tests.Repositories.AdventureSpellsU in 'Tests.Repositories.AdventureSpellsU.pas',
   Tests.Repositories.UsersU in 'Tests.Repositories.UsersU.pas',
   Tests.Repositories.InventoryItemsU in 'Tests.Repositories.InventoryItemsU.pas',
+  Tests.Repositories.CombatRecordsU in 'Tests.Repositories.CombatRecordsU.pas',
   Tests.Services.AdventureStateU in 'Tests.Services.AdventureStateU.pas',
   Tests.Services.AdventureStateU.Inventory in 'Tests.Services.AdventureStateU.Inventory.pas',
   Tests.Services.GraphBuilderU in 'Tests.Services.GraphBuilderU.pas',

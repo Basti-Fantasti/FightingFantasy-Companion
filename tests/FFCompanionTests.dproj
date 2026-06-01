@@ -120,6 +120,9 @@
         <DCCReference Include="Tests.Repositories.SpellDefsU.pas"/>
         <DCCReference Include="Tests.Repositories.BookStartingItemsU.pas"/>
         <DCCReference Include="Tests.Repositories.AdventureSpellsU.pas"/>
+        <DCCReference Include="Tests.Repositories.CombatRecordsU.pas"/>
+        <DCCReference Include="..\models\Models.CombatRecordU.pas"/>
+        <DCCReference Include="..\repositories\Repositories.CombatRecordsU.pas"/>
         <DCCReference Include="Tests.Services.AdventureStateU.pas"/>
         <DCCReference Include="Tests.Services.AdventureStateU.Inventory.pas"/>
         <DCCReference Include="Tests.Services.GraphBuilderU.pas"/>
