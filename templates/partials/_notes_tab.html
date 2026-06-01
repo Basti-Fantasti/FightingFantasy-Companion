@@ -20,7 +20,7 @@
       <div class="box">
         <form hx-post="/adventures/{{:adventure_id}}/notes/{{:n.id}}" hx-target="#notes-area" hx-swap="outerHTML">
           {{if n.has_section}}<span class="tag ff-numeric mb-2">&sect;{{:n.section}}</span>{{endif}}
-          <textarea class="textarea" name="body">{{:n.body}}</textarea>
+          <textarea class="textarea" name="body" required>{{:n.body}}</textarea>
           <div class="field is-grouped mt-2">
             <div class="control">
               <input class="input is-small ff-numeric" type="number" min="1" name="section" value="{{:n.section_val}}" placeholder="{{:l10n.notes_section_opt}}">

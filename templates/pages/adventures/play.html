@@ -59,7 +59,7 @@
       {{include "../../partials/_graph_tab.html"}}
     </div>
     <div id="panel-notes" class="ff-tabpanel" role="tabpanel" aria-labelledby="tab-notes" hidden
-         hx-get="/adventures/{{:adventure.id}}/notes" hx-trigger="load" hx-swap="innerHTML"></div>
+         hx-get="/adventures/{{:adventure.id}}/notes" hx-trigger="click from:#tab-notes once" hx-swap="innerHTML"></div>
   </div>
 </div>
 <div id="modal-host"></div>

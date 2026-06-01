@@ -170,8 +170,8 @@ begin
 
   if Trim(ABody) <> '' then
   begin
-    LHasSection := Trim(ASection) <> '';
     LSection := StrToIntDef(Trim(ASection), 0);
+    LHasSection := LSection > 0;
     LRepo := TBookNotesRepo.Create(CMainConnection);
     try
       LRepo.Insert(LAdv.UserId, LAdv.BookId, LHasSection, LSection, Trim(ABody));
@@ -194,8 +194,8 @@ begin
 
   if Trim(ABody) <> '' then
   begin
-    LHasSection := Trim(ASection) <> '';
     LSection := StrToIntDef(Trim(ASection), 0);
+    LHasSection := LSection > 0;
     LRepo := TBookNotesRepo.Create(CMainConnection);
     try
       LRepo.Update(NoteId, LAdv.UserId, LAdv.BookId, LHasSection, LSection, Trim(ABody));
