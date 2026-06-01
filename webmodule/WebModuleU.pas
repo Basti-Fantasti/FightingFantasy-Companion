@@ -66,6 +66,7 @@ uses
   Controllers.StepsU,
   Controllers.StatsU,
   Controllers.InventoryU,
+  Controllers.CombatU,
   Controllers.DiceU,
   Controllers.GraphU,
   Controllers.SpellsU,
@@ -123,6 +124,7 @@ begin
   FMVC.AddController(TStepsController);
   FMVC.AddController(TStatsController);
   FMVC.AddController(TInventoryController);
+  FMVC.AddController(TCombatController);
   FMVC.AddController(TDiceController);
   FMVC.AddController(TGraphController);
   FMVC.AddController(TSpellsController);

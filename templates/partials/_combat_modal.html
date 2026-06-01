@@ -1,0 +1,57 @@
+<div class="modal is-active">
+  <div class="modal-background" onclick="document.dispatchEvent(new CustomEvent('close-modal'))"></div>
+  <div class="modal-card">
+    <form id="combat-form" hx-post="{{:commit_url}}" hx-target="#modal-host" hx-swap="innerHTML">
+      <header class="modal-card-head"><p class="modal-card-title">{{:l10n.combat_modal_title}}</p></header>
+      <section class="modal-card-body">
+        <div class="field">
+          <label class="label">{{:l10n.combat_enemy_name}}</label>
+          <input class="input" name="enemy_name" value="{{:enemy_name}}" required>
+        </div>
+        <div class="field is-grouped">
+          <div class="control is-expanded">
+            <label class="label">{{:enemy_skill_label}}</label>
+            <input class="input ff-numeric" type="number" inputmode="numeric" name="enemy_skill" value="{{:enemy_skill}}">
+          </div>
+          <div class="control is-expanded">
+            <label class="label">{{:enemy_stamina_label}}</label>
+            <input class="input ff-numeric" type="number" inputmode="numeric" name="enemy_stamina_start" value="{{:enemy_stamina_start}}" required>
+          </div>
+        </div>
+        <input type="hidden" name="working" value="{{:working}}">
+        <input type="hidden" name="last_step_id" value="{{:last_step_id}}">
+        <p class="has-text-centered mt-2">{{:l10n.combat_remaining}}:
+          <span class="ff-dice-result ff-numeric">{{:remaining_display}}</span>
+          {{if defeated}}<span class="tag is-success ml-2">{{:l10n.combat_defeated}}</span>{{endif}}
+        </p>
+        <div class="buttons is-centered">
+          <button type="button" class="button is-touch ff-numeric"
+                  hx-post="{{:preview_url}}" hx-target="#modal-host" hx-swap="innerHTML"
+                  hx-include="#combat-form"
+                  hx-vals='{"delta":"-1"}'>&minus;1</button>
+          <button type="button" class="button is-touch ff-numeric"
+                  hx-post="{{:preview_url}}" hx-target="#modal-host" hx-swap="innerHTML"
+                  hx-include="#combat-form"
+                  hx-vals='{"delta":"-2"}'>&minus;2</button>
+          <button type="button" class="button is-light is-touch"
+                  hx-post="{{:preview_url}}" hx-target="#modal-host" hx-swap="innerHTML"
+                  hx-include="#combat-form"
+                  hx-vals='{"reset":"1"}'>{{:l10n.combat_reset}}</button>
+        </div>
+        <div class="buttons is-centered">
+          <button type="button" class="button is-small"
+                  hx-post="{{:roll_url}}" hx-target="#combat-dice" hx-swap="outerHTML"
+                  hx-vals='{"expression":"2d6","compact":"1"}'>{{:l10n.combat_dice_2d6}}</button>
+          <button type="button" class="button is-small"
+                  hx-post="{{:roll_url}}" hx-target="#combat-dice" hx-swap="outerHTML"
+                  hx-vals='{"expression":"1d6","compact":"1"}'>{{:l10n.combat_dice_1d6}}</button>
+        </div>
+        <div id="combat-dice" class="has-text-centered"></div>
+      </section>
+      <footer class="modal-card-foot">
+        <button type="button" class="button is-light" onclick="document.dispatchEvent(new CustomEvent('close-modal'))">{{:l10n.btn_cancel}}</button>
+        <button type="submit" class="button is-primary">{{:l10n.btn_confirm}}</button>
+      </footer>
+    </form>
+  </div>
+</div>
