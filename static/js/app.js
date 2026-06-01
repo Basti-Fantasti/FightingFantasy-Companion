@@ -83,11 +83,12 @@ function ffUpdateReentryHint() {
   var input = document.getElementById('step-to');
   var hint = document.getElementById('reentry-hint');
   if (!input || !hint) return;
-  var seqs = window.ffVisitedSections[input.value.trim()];
-  if (input.value.trim() !== '' && seqs && seqs.length) {
+  var val = input.value.trim();
+  var seqs = window.ffVisitedSections[val];
+  if (val !== '' && seqs && seqs.length) {
     input.classList.add('is-danger');
     var labels = seqs.map(function (s) { return '#' + s; }).join(', ');
-    hint.textContent = (hint.dataset.fmt || 'Already visited (step %s)').replace('%s', labels);
+    hint.textContent = (hint.dataset.fmt || 'Already visited (step %s)').split('%s').join(labels);
     hint.hidden = false;
   } else {
     input.classList.remove('is-danger');
@@ -105,5 +106,5 @@ function ffRefreshVisited() {
 document.addEventListener('input', function (e) {
   if (e.target && e.target.id === 'step-to') ffUpdateReentryHint();
 });
-document.body.addEventListener('step-logged', ffRefreshVisited);
+document.body.addEventListener('graph-changed', ffRefreshVisited);
 document.addEventListener('DOMContentLoaded', ffRefreshVisited);
