@@ -61,16 +61,19 @@ end;
 procedure TCombatRecordsRepoTests.InsertThenListByAdventureRoundTrips;
 var
   LDb: string; LRepo: TCombatRecordsRepo; LAdvId, LStepId: Int64;
+  LId: Int64;
   LRows: TArray<TCombatRecord>;
 begin
   LDb := TDbHelper.NewMemoryDb;
   LRepo := TCombatRecordsRepo.Create(LDb);
   try
     LAdvId := MakeAdventureWithStep(LDb, LStepId);
-    LRepo.Insert(LAdvId, LStepId, 'Ork', 7, 6, 0, 'defeated');
+    LId := LRepo.Insert(LAdvId, LStepId, 'Ork', 7, 6, 0, 'defeated');
 
     LRows := LRepo.ListByAdventure(LAdvId);
     Assert.AreEqual<Integer>(1, Length(LRows), 'one record');
+    Assert.IsTrue(LId > 0, 'Insert must return a positive new row id');
+    Assert.AreEqual<Int64>(LId, LRows[0].Id, 'returned id matches stored row');
     Assert.AreEqual('Ork', LRows[0].EnemyName);
     Assert.AreEqual<Integer>(7, LRows[0].EnemySkill);
     Assert.AreEqual<Integer>(6, LRows[0].EnemyStaminaStart);
@@ -86,6 +89,7 @@ procedure TCombatRecordsRepoTests.ListByAdventureFiltersByAdventure;
 var
   LDb: string; LRepo: TCombatRecordsRepo;
   LAdv1, LAdv2, LStep1, LStep2: Int64;
+  LRows2: TArray<TCombatRecord>;
 begin
   LDb := TDbHelper.NewMemoryDb;
   LRepo := TCombatRecordsRepo.Create(LDb);
@@ -95,8 +99,10 @@ begin
     LRepo.Insert(LAdv1, LStep1, 'Ork', 7, 6, 0, 'defeated');
     LRepo.Insert(LAdv2, LStep2, 'Goblin', 5, 4, 3, 'fled');
 
-    Assert.AreEqual<Integer>(1, Length(LRepo.ListByAdventure(LAdv1)));
-    Assert.AreEqual('Goblin', LRepo.ListByAdventure(LAdv2)[0].EnemyName);
+    Assert.AreEqual<Integer>(1, Length(LRepo.ListByAdventure(LAdv1)), 'adv1 has one record');
+    LRows2 := LRepo.ListByAdventure(LAdv2);
+    Assert.AreEqual<Integer>(1, Length(LRows2), 'adv2 has one record');
+    Assert.AreEqual('Goblin', LRows2[0].EnemyName);
   finally
     LRepo.Free; TDbHelper.Drop(LDb);
   end;
