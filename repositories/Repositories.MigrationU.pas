@@ -208,7 +208,7 @@ const
       'UNIQUE(adventure_id, name COLLATE NOCASE))'
   );
 
-  SQL_INDICES: array[0..13] of string = (
+  SQL_INDICES: array[0..14] of string = (
     'CREATE INDEX IF NOT EXISTS idx_steps_adv_seq ON steps(adventure_id, seq)',
     'CREATE INDEX IF NOT EXISTS idx_stat_changes_step ON stat_changes(step_id)',
     'CREATE INDEX IF NOT EXISTS idx_inv_events_step ON inventory_events(step_id)',
@@ -223,6 +223,7 @@ const
     ,'CREATE INDEX IF NOT EXISTS idx_inventory_items_adv ON inventory_items(adventure_id)'
     ,'CREATE INDEX IF NOT EXISTS idx_combat_step ON combat_records(step_id)'
     ,'CREATE INDEX IF NOT EXISTS idx_combat_adv ON combat_records(adventure_id)'
+    ,'CREATE INDEX IF NOT EXISTS idx_book_notes_user_book ON book_notes(user_id, book_id)'
   );
 
   // 11th table held separately so the SQL_SCHEMA array stays balanced.
@@ -246,6 +247,17 @@ const
     'enemy_stamina_end INTEGER NOT NULL, ' +
     'outcome TEXT NOT NULL DEFAULT ''defeated'' CHECK(outcome IN (''defeated'',''fled'')), ' +
     'created_at TEXT NOT NULL)';
+
+  // Book notes (Spec C): per-user, per-book persistent notes, optionally
+  // tagged with a section. Held separately like SQL_DICE / SQL_COMBAT.
+  SQL_BOOKNOTES = 'CREATE TABLE IF NOT EXISTS book_notes (' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+    'user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, ' +
+    'book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE, ' +
+    'section INTEGER, ' +
+    'body TEXT NOT NULL, ' +
+    'created_at TEXT NOT NULL, ' +
+    'updated_at TEXT NOT NULL)';
 
   FFMAIN_CONN_NAME = 'FFMain';
 
@@ -313,6 +325,7 @@ begin
       LConn.ExecSQL(LStmt);
     LConn.ExecSQL(SQL_DICE);
     LConn.ExecSQL(SQL_COMBAT);
+    LConn.ExecSQL(SQL_BOOKNOTES);
     for LStmt in SQL_INDICES do
       LConn.ExecSQL(LStmt);
     EnsureInventoryItemId(LConn);

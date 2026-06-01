@@ -70,7 +70,7 @@ begin
     LExpected.CommaText :=
       'users,sessions,books,book_titles,stat_defs,stat_def_titles,' +
       'adventures,steps,stat_changes,inventory_events,dice_rolls,inventory_items,' +
-      'combat_records';
+      'combat_records,book_notes';
     LConn := TFDConnection.Create(nil);
     try
       LConn.ConnectionDefName := LDb;
