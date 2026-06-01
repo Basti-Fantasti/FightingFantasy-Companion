@@ -1,10 +1,11 @@
 # Fighting Fantasy Companion
 
-A record-keeping companion for solo play of *Fighting Fantasy* gamebooks. The
-app does **not** contain gamebook text and does **not** automate combat - it
-keeps an honest log of your playthrough so you can focus on the book and still
-have a complete record of where you went, what you carried, and how your stats
-evolved.
+A record-keeping companion for solo play of *Fighting Fantasy* gamebooks. It
+contains no gamebook text and does not resolve combat for you. It keeps an
+honest log of your playthrough so you can focus on the book while keeping a
+complete record of where you went, what you carried, and how your stats
+changed. A built-in combat helper tracks an enemy's stats and records each
+fight, but you still roll the dice and make the decisions.
 
 UI is available in **German** (default) and **English**.
 
@@ -23,20 +24,39 @@ UI is available in **German** (default) and **English**.
   stat; you can also define **custom books** with arbitrary stat fields from
   the UI.
 - **Inventory management** - pick up, drop, consume and use items as you go;
-  starting inventory is seeded from the book definition.
+  starting inventory is seeded from the book definition. Each item keeps a
+  stable identity and an optional description you can edit without rewriting
+  your history, all through touch-friendly add and edit dialogs.
 - **Spells / abilities** - for spell-using books, casting a spell is recorded
   and consumption is reverted on undo.
 - **Soft-undo** - step back a move; stat changes, inventory pickups and spell
   uses are rolled back together.
-- **Timeline view** - chronological list of every section, jump and event.
+- **Timeline view** - chronological list of every section, jump and event,
+  paginated newest-first with a page size you choose.
 - **Interactive graph view** - a Cytoscape.js graph of the sections you
   visited and the jumps between them. Revisits, branches and dead ends are
   visible at a glance.
+- **Combat helper** - a "Kampf" dialog tracks an enemy's Skill and Stamina and
+  counts the enemy down as you fight, with 1d6 / 2d6 rolls built in. Each
+  resolved fight is recorded against the current step and shown on the
+  timeline. You roll and decide; the app keeps score.
+- **Per-book notes** - a Notizen tab for takeaways that carry across every run
+  of a book. Tag a note with a section number to see it again when you reach
+  that section.
+- **Re-entry warning** - typing a destination you already visited this run
+  highlights the field and shows which step you were there on, so you spot
+  loops before you commit to them.
+- **Previous-run insight** - a panel shows what your earlier runs of the same
+  book did at your current section: where they went next, any fights, and your
+  section notes.
 - **Dice roller** - built-in d6 / 2d6 roller for stat checks and combat.
 - **Multi-adventure** - keep several runs in parallel; switch between them
   freely.
 - **Multi-user** - sign up with just username + password (no email). Each
   user's adventures are isolated.
+- **Persistent login** - a remember-me cookie keeps you signed in across server
+  restarts and redeploys for up to 30 days of inactivity, and a session that
+  ends returns you to where you were after you sign back in.
 - **Parchment / ink theme** - touch-friendly UI tuned for tablets next to an
   open book.
 - **Localized** - full German and English interfaces, including localized
@@ -121,7 +141,7 @@ tests/         DUnitX test suite
 tests/bin/Win64/Debug/FFCompanionTests.exe
 ```
 
-34 tests cover migrations, repositories, services (auth / localized title /
-YAML reader / book catalog / state folding / graph builder), and one
-end-to-end HTTP playthrough that drives a 6-step adventure (with an undo)
-and asserts the resulting `graph.json` shape.
+113 tests cover migrations, repositories (including combat records and
+per-book notes), services (auth, localized title, YAML reader, book catalog,
+state folding, graph builder), and one end-to-end HTTP playthrough that drives
+a 6-step adventure (with an undo) and asserts the resulting `graph.json` shape.
