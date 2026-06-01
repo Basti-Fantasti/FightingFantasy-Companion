@@ -1,5 +1,5 @@
 <div class="box ff-charsheet">
-  <h3 class="ff-section-head">{{:l10n.prior_title}} &sect;{{:section}}</h3>
+  <h3 class="ff-section-head">{{:l10n.prior_title}}{{if section}} &sect;{{:section}}{{endif}}</h3>
   {{if has_any}}
     {{if has_decisions}}
     <p class="has-text-weight-semibold">{{:l10n.prior_next_chapter}}</p>
