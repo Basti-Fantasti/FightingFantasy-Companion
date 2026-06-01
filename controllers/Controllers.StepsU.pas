@@ -75,6 +75,7 @@ function BuildStepsArray(const ASteps: TArray<TStep>): TJsonArray; overload;
 ///   ASpellCastsByStep keyed on step id. AInventoryEvents and
 ///   ASpellCastsByStep may be empty; pass them when the caller has already
 ///   fetched them. The caller keeps ownership of ASpellCastsByStep.
+///   ACombats may be nil or empty; it is filtered per step by StepId to emit the combats sub-chips.
 /// </summary>
 function BuildStepsArray(const ASteps: TArray<TStep>;
   const AInventoryEvents: TArray<TInventoryEvent>;
