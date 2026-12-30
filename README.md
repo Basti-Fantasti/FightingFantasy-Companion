@@ -81,7 +81,7 @@ Container Registry; only the deploy compose file is needed.
 ```bash
 # 1. Fetch the deploy compose file and store it as docker-compose.yaml
 curl -fsSLo docker-compose.yaml \
-  https://raw.githubusercontent.com/Basti-Fantasti/FightingFantasy-Companion/main/docker/docker-compose.deploy.yaml
+  https://raw.githubusercontent.com/Basti-Fantasti/FightingFantasy-Companion/master/docker/docker-compose.deploy.yaml
 
 # 2. Bring it up
 docker compose up -d
