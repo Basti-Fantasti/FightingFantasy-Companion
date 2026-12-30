@@ -25,16 +25,10 @@
     fragment rendered inline (concurrency error is unusual enough that a
     dedicated template would be overkill).
 
-    LogStep emits two HTMX events via a single HX-Trigger header carrying a
-    JSON object: "step-logged" (so app.js refreshes the timeline area) and
-    "graph-changed" (so the graph tab redraws). Undo/Redo emit only
-    "graph-changed" because their own response already contains the refreshed
-    timeline.
-
-    The shared BuildStepsArray helper produces the view-model TJsonArray
-    consumed by partials/_timeline.html (one object per step, including a
-    pre-formatted created_at_display string). It is exposed for reuse by
-    TAdventuresController.Play and TAdventuresController.Timeline.
+    LogStep emits "step-logged" (app.js refreshes the timeline) and
+    "graph-changed" (graph tab redraws). Undo/Redo return the refreshed
+    timeline and additionally tell the stats, inventory and spells panels to
+    reload themselves, because their values depend on the undone step.
 
   Dependencies:
     - DMVCFramework (MVCFramework, MVCFramework.Commons)
@@ -48,39 +42,8 @@ unit Controllers.StepsU;
 interface
 
 uses
-  System.Generics.Collections,
   MVCFramework, MVCFramework.Commons,
-  JsonDataObjects,
-  Controllers.BaseU,
-  Models.StepU,
-  Models.InventoryEventU,
-  Models.CombatRecordU;
-
-/// <summary>
-///   Builds the view-model JSON array consumed by partials/_timeline.html
-///   from a flat TStep[] list (newest-first as returned by the repository).
-///   Each object carries id, seq, from_section, to_section, note, flag_*,
-///   undone and a pre-formatted created_at_display string.
-///   The caller owns the returned array (assign to ViewData to transfer
-///   ownership to the request lifetime).
-/// </summary>
-function BuildStepsArray(const ASteps: TArray<TStep>): TJsonArray; overload;
-
-/// <summary>
-///   Extended variant of BuildStepsArray that decorates each step object with
-///   timeline-chip enrichment data: an is_setup flag derived from
-///   TStep.Kind = 'setup', a setup_items array populated only on the setup
-///   step from AInventoryEvents (filtered to kind='gain' for that step's id),
-///   and a spells_cast array (plus has_spells_cast flag) sourced from
-///   ASpellCastsByStep keyed on step id. AInventoryEvents and
-///   ASpellCastsByStep may be empty; pass them when the caller has already
-///   fetched them. The caller keeps ownership of ASpellCastsByStep.
-///   ACombats may be nil or empty; it is filtered per step by StepId to emit the combats sub-chips.
-/// </summary>
-function BuildStepsArray(const ASteps: TArray<TStep>;
-  const AInventoryEvents: TArray<TInventoryEvent>;
-  ASpellCastsByStep: TDictionary<Int64, TArray<string>>;
-  const ACombats: TArray<TCombatRecord>): TJsonArray; overload;
+  Controllers.BaseU;
 
 type
   /// <summary>
@@ -113,10 +76,7 @@ type
     procedure LogStep(AdvId: Int64;
       [MVCFromContentField('to_section', '')] AToRaw: string;
       [MVCFromContentField('note', '')] ANote: string;
-      [MVCFromContentField('last_step_id', '')] ALastStepRaw: string;
-      [MVCFromContentField('flag_fight', '')] AFlagFight: string;
-      [MVCFromContentField('flag_item', '')] AFlagItem: string;
-      [MVCFromContentField('flag_stat', '')] AFlagStat: string);
+      [MVCFromContentField('last_step_id', '')] ALastStepRaw: string);
 
     /// <summary>
     ///   Soft-undoes a step (sets undone=1) without removing the row. The
@@ -142,227 +102,86 @@ type
 implementation
 
 uses
-  System.SysUtils, System.DateUtils,
-  Models.AdventureU,
+  System.SysUtils,
+  AppConfigU,
+  Models.AdventureU, Models.StepU,
   Repositories.AdventuresU,
   Repositories.StepsU,
-  Repositories.InventoryEventsU,
-  Repositories.CombatRecordsU,
   Services.AdventureStateU,
-  Services.SpellU;
+  Services.SpellU,
+  Controllers.PlayViewU,
+  Controllers.TimelineViewU;
 
 const
   CMainConnection = 'FFMain';
-  CDisplayDateFmt = 'yyyy-mm-dd hh:nn';
-  CTriggerStepAndGraph = '{"step-logged":{},"graph-changed":{}}';
-  CTriggerGraphOnly    = '{"graph-changed":{}}';
+  CTriggerLogged = '{"step-logged":{},"graph-changed":{}}';
+  CTriggerUndone = '{"graph-changed":{},"stats-changed":{},' +
+    '"inventory-changed":{},"spells-changed":{}}';
 
 resourcestring
-  SAdventureGone = 'Adventure not found.';
-  SStepGone      = 'Step not found.';
+  SStepGone = 'Step not found.';
 
-function BuildStepsArray(const ASteps: TArray<TStep>): TJsonArray;
-begin
-  Result := BuildStepsArray(ASteps, nil, nil, nil);
-end;
-
-function BuildStepsArray(const ASteps: TArray<TStep>;
-  const AInventoryEvents: TArray<TInventoryEvent>;
-  ASpellCastsByStep: TDictionary<Int64, TArray<string>>;
-  const ACombats: TArray<TCombatRecord>): TJsonArray;
+/// <summary>Section the player is at after folding all surviving steps.</summary>
+function CurrentSection(AAdvId: Int64): Integer;
 var
-  LStep: TStep;
-  LObj: TJsonObject;
-  LDisplay: string;
-  LIsSetup: Boolean;
-  LSetupArr, LSpellsArr: TJsonArray;
-  LItemObj, LSpellObj: TJsonObject;
-  LEvent: TInventoryEvent;
-  LCasts: TArray<string>;
-  LName: string;
-  LCombatsArr: TJsonArray;
-  LCombatObj: TJsonObject;
-  LCombat: TCombatRecord;
+  LState: TAdventureStateService;
 begin
-  Result := TJsonArray.Create;
-  for LStep in ASteps do
-  begin
-    LObj := Result.AddObject;
-    LObj.L['id']           := LStep.Id;
-    LObj.I['seq']          := LStep.Seq;
-    LObj.I['from_section'] := LStep.FromSection;
-    LObj.I['to_section']   := LStep.ToSection;
-    LObj.S['note']         := LStep.Note;
-    LObj.B['flag_fight']   := LStep.FlagFight;
-    LObj.B['flag_item']    := LStep.FlagItem;
-    LObj.B['flag_stat']    := LStep.FlagStat;
-    LObj.B['undone']       := LStep.Undone;
-    if LStep.CreatedAt = 0 then
-      LDisplay := ''
-    else
-      LDisplay := FormatDateTime(CDisplayDateFmt, LStep.CreatedAt);
-    LObj.S['created_at_display'] := LDisplay;
-
-    // Setup chip enrichment: pre-resolve is_setup so the template can switch
-    // chip rendering without TemplatePro string comparisons. Setup items are
-    // the gain events on the setup step, in insertion order.
-    LIsSetup := SameText(LStep.Kind, 'setup');
-    LObj.B['is_setup'] := LIsSetup;
-    LSetupArr := LObj.A['setup_items'];
-    if LIsSetup then
-      for LEvent in AInventoryEvents do
-        if (LEvent.StepId = LStep.Id) and SameText(LEvent.Kind, 'gain') then
-        begin
-          LItemObj := LSetupArr.AddObject;
-          LItemObj.S['name'] := LEvent.ItemName;
-        end;
-
-    // Spell sub-chips: precomputed has_spells_cast keeps the template's
-    // {{if}} block trivial since TemplatePro can't measure array length.
-    LSpellsArr := LObj.A['spells_cast'];
-    if (ASpellCastsByStep <> nil) and
-       ASpellCastsByStep.TryGetValue(LStep.Id, LCasts) then
-      for LName in LCasts do
-      begin
-        LSpellObj := LSpellsArr.AddObject;
-        LSpellObj.S['display_name'] := LName;
-      end;
-    LObj.B['has_spells_cast'] := LSpellsArr.Count > 0;
-
-    // Combat sub-chips: one per fight anchored to this step. The template
-    // builds the label from enemy_name + defeated/remaining via l10n.
-    LCombatsArr := LObj.A['combats'];
-    for LCombat in ACombats do
-      if LCombat.StepId = LStep.Id then
-      begin
-        LCombatObj := LCombatsArr.AddObject;
-        LCombatObj.S['enemy_name'] := LCombat.EnemyName;
-        LCombatObj.B['defeated']   := SameText(LCombat.Outcome, 'defeated');
-        LCombatObj.I['remaining']  := LCombat.EnemyStaminaEnd;
-      end;
-    LObj.B['has_combats'] := LCombatsArr.Count > 0;
+  LState := TAdventureStateService.Create(CMainConnection);
+  try
+    Result := LState.GetCurrentSection(AAdvId);
+  finally
+    LState.Free;
   end;
 end;
 
 { TStepsController }
 
-/// <summary>
-///   Returns True when a checkbox form field was submitted with any non-empty
-///   value. HTML checkboxes only include the field in the form submission
-///   when checked, so any non-empty value indicates "on".
-/// </summary>
-function CheckboxOn(const ARaw: string): Boolean;
-begin
-  Result := ARaw <> '';
-end;
-
-/// <summary>
-///   Builds an adventure view-model JsonObject for the step-form partial.
-///   Mirrors the shape used by TAdventuresController.Play.
-/// </summary>
-function BuildAdventureObj(const AAdv: TAdventure): TJsonObject;
-begin
-  Result := TJsonObject.Create;
-  Result.L['id']           := AAdv.Id;
-  Result.S['title']        := AAdv.Title;
-  Result.S['status']       := AAdv.Status;
-  Result.L['book_id']      := AAdv.BookId;
-  Result.L['last_step_id'] := AAdv.LastStepId;
-end;
-
 procedure TStepsController.LogStep(AdvId: Int64;
-  AToRaw, ANote, ALastStepRaw, AFlagFight, AFlagItem, AFlagStat: string);
+  AToRaw, ANote, ALastStepRaw: string);
 var
   LAdvRepo: TAdventuresRepo;
   LStepsRepo: TStepsRepo;
-  LStateSvc: TAdventureStateService;
   LAdv: TAdventure;
-  LClientLastStep, LNewStepId: Int64;
-  LToSection, LFromSection: Integer;
-  LFight, LItem, LStat: Boolean;
+  LToSection: Integer;
 begin
   RequireLogin;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then
+    Exit;
 
+  // Optimistic concurrency: the form carries the last_step_id it was rendered
+  // with. A mismatch means another tab was faster.
+  if StrToInt64Def(Trim(ALastStepRaw), 0) <> LAdv.LastStepId then
+  begin
+    RenderError(HTTP_STATUS.Conflict, L10n('flash_concurrency'));
+    Exit;
+  end;
+
+  LToSection := StrToIntDef(Trim(AToRaw), 0);
+  if LToSection <= 0 then
+  begin
+    // Re-render the form with current data so the user can correct input.
+    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
+    ViewData['current_section'] := IntToStr(CurrentSection(LAdv.Id));
+    ViewData['adventure'] := BuildAdventureJson(LAdv);
+    Render(RenderView('partials/_step_form'));
+    Exit;
+  end;
+
+  LStepsRepo := TStepsRepo.Create(CMainConnection);
   LAdvRepo := TAdventuresRepo.Create(CMainConnection);
   try
-    if not LAdvRepo.TryGetById(AdvId, LAdv) then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-    if LAdv.UserId <> CurrentUserId then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-
-    // Optimistic concurrency: client posts the adventure's last_step_id seen
-    // at render time. If it no longer matches the DB value, another tab won
-    // the race; return an inline Bulma error fragment with HTTP 409.
-    LClientLastStep := StrToInt64Def(Trim(ALastStepRaw), 0);
-    if LClientLastStep <> LAdv.LastStepId then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.Conflict;
-      Render(Format(
-        '<div class="notification is-danger">%s</div>',
-        [L10n('flash_concurrency')]));
-      Exit;
-    end;
-
-    LToSection := StrToIntDef(Trim(AToRaw), 0);
-    if LToSection <= 0 then
-    begin
-      // Re-render the form with current data so the user can correct input.
-      Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-      LStateSvc := TAdventureStateService.Create(CMainConnection);
-      try
-        ViewData['current_section'] := IntToStr(
-          LStateSvc.GetCurrentSection(LAdv.Id));
-      finally
-        LStateSvc.Free;
-      end;
-      ViewData['adventure'] := BuildAdventureObj(LAdv);
-      Render(RenderView('partials/_step_form'));
-      Exit;
-    end;
-
-    LFight := CheckboxOn(AFlagFight);
-    LItem  := CheckboxOn(AFlagItem);
-    LStat  := CheckboxOn(AFlagStat);
-
-    LStateSvc := TAdventureStateService.Create(CMainConnection);
-    try
-      LFromSection := LStateSvc.GetCurrentSection(LAdv.Id);
-    finally
-      LStateSvc.Free;
-    end;
-
-    LStepsRepo := TStepsRepo.Create(CMainConnection);
-    try
-      LNewStepId := LStepsRepo.Insert(LAdv.Id, LFromSection, LToSection,
-        ANote, LFight, LItem, LStat);
-    finally
-      LStepsRepo.Free;
-    end;
-
-    LAdvRepo.UpdateLastStep(LAdv.Id, LNewStepId);
-
-    // Reload to reflect the fresh last_step_id in the rendered hidden field.
+    // The flags are set later by the events that belong to the step.
+    LAdvRepo.UpdateLastStep(LAdv.Id, LStepsRepo.Insert(LAdv.Id,
+      CurrentSection(LAdv.Id), LToSection, ANote, False, False, False));
     LAdv := LAdvRepo.GetById(LAdv.Id);
   finally
     LAdvRepo.Free;
+    LStepsRepo.Free;
   end;
 
-  ViewData['adventure']       := BuildAdventureObj(LAdv);
+  ViewData['adventure']       := BuildAdventureJson(LAdv);
   ViewData['current_section'] := IntToStr(LToSection);
-
-  // Fire BOTH step-logged (timeline refresh) and graph-changed (graph tab
-  // refresh) via the JSON-object HX-Trigger form. Bypasses Flash() because
-  // we want events with no payload, not a showFlash notification.
-  Context.Response.SetCustomHeader('HX-Trigger', CTriggerStepAndGraph);
-
+  SendTriggers(CTriggerLogged);
   Render(RenderView('partials/_step_form'));
 end;
 
@@ -381,56 +200,24 @@ procedure TStepsController.SetStepUndoneAndRespond(AAdvId, ASId: Int64;
 var
   LAdvRepo: TAdventuresRepo;
   LStepsRepo: TStepsRepo;
-  LInvEventsRepo: TInventoryEventsRepo;
-  LCombatRepo: TCombatRecordsRepo;
-  LStateSvc: TAdventureStateService;
   LSpellSvc: TSpellService;
   LAdv: TAdventure;
-  LStep: TStep;
-  LList: TArray<TStep>;
-  LInvEvents: TArray<TInventoryEvent>;
-  LCombats: TArray<TCombatRecord>;
-  LSpellCasts: TDictionary<Int64, TArray<string>>;
-  LRespondedNotFound: Boolean;
-  LCurrentLang: string;
-  LCurrentSection: Integer;
+  LSteps: TArray<TStep>;
+  LFound: Boolean;
 begin
   RequireLogin;
-  LRespondedNotFound := False;
-
-  LAdvRepo := TAdventuresRepo.Create(CMainConnection);
-  try
-    if not LAdvRepo.TryGetById(AAdvId, LAdv) then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      LRespondedNotFound := True;
-    end
-    else if LAdv.UserId <> CurrentUserId then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      LRespondedNotFound := True;
-    end;
-  finally
-    LAdvRepo.Free;
-  end;
-  if LRespondedNotFound then
+  if not TryLoadOwnedAdventure(AAdvId, LAdv) then
     Exit;
 
   LStepsRepo := TStepsRepo.Create(CMainConnection);
   try
     try
-      LStep := LStepsRepo.GetById(ASId);
+      LFound := LStepsRepo.GetById(ASId).AdventureId = AAdvId;
     except
       on EStepNotFound do
-      begin
-        Context.Response.StatusCode := HTTP_STATUS.NotFound;
-        Render(SStepGone);
-        Exit;
-      end;
+        LFound := False;
     end;
-    if LStep.AdventureId <> AAdvId then
+    if not LFound then
     begin
       Context.Response.StatusCode := HTTP_STATUS.NotFound;
       Render(SStepGone);
@@ -450,47 +237,26 @@ begin
         LSpellSvc.Free;
       end;
     end;
-
-    LList := LStepsRepo.ListByAdventure(AAdvId, True);
+    LSteps := LStepsRepo.ListByAdventure(AAdvId, True);
   finally
     LStepsRepo.Free;
   end;
 
-  LCurrentLang := ViewData['current_lang'].AsString;
-
-  // Mirror Play/Timeline enrichment so undo/redo also re-render the setup
-  // chip and spell sub-chips with the same data shape.
-  LInvEventsRepo := TInventoryEventsRepo.Create(CMainConnection);
+  // Re-anchor the adventure to its latest surviving step. Without this, stat
+  // and inventory changes made after an undo would attach to the undone step
+  // and disappear. Reload so the step form carries the fresh last_step_id.
+  LAdvRepo := TAdventuresRepo.Create(CMainConnection);
   try
-    LInvEvents := LInvEventsRepo.ListByAdventure(AAdvId, True);
+    LAdvRepo.SyncLastStep(AAdvId);
+    LAdv := LAdvRepo.GetById(AAdvId);
   finally
-    LInvEventsRepo.Free;
+    LAdvRepo.Free;
   end;
 
-  LCombatRepo := TCombatRecordsRepo.Create(CMainConnection);
-  try
-    LCombats := LCombatRepo.ListByAdventure(AAdvId);
-  finally
-    LCombatRepo.Free;
-  end;
-
-  LStateSvc := TAdventureStateService.Create(CMainConnection);
-  try
-    LSpellCasts := LStateSvc.GetSpellCastsByStep(AAdvId, LCurrentLang);
-    // Resolve the rolled-back/redone current section so the step form's "from"
-    // field can be refreshed alongside the timeline.
-    LCurrentSection := LStateSvc.GetCurrentSection(AAdvId);
-  finally
-    LStateSvc.Free;
-  end;
-
-  ViewData['adventure'] := BuildAdventureObj(LAdv);
-  try
-    ViewData['steps'] := BuildStepsArray(LList, LInvEvents, LSpellCasts, LCombats);
-  finally
-    LSpellCasts.Free;
-  end;
-  ViewData['current_section'] := IntToStr(LCurrentSection);
+  ViewData['adventure'] := BuildAdventureJson(LAdv);
+  ViewData['steps'] := BuildTimelineJson(AAdvId, LSteps,
+    ViewData['current_lang'].AsString, TAppConfig.DefaultLanguage, L10n);
+  ViewData['current_section'] := IntToStr(CurrentSection(AAdvId));
   // Undo/redo re-render every visible step; no pagination here, so suppress
   // the load-more control. A subsequent logged step refreshes back to page 1.
   ViewData['has_more']    := False;
@@ -500,8 +266,7 @@ begin
   // live: undo/redo target #timeline-area, but the form lives outside it.
   ViewData['oob'] := True;
 
-  Context.Response.SetCustomHeader('HX-Trigger', CTriggerGraphOnly);
-
+  SendTriggers(CTriggerUndone);
   Render(RenderView('partials/_timeline') + RenderView('partials/_step_form'));
 end;
 

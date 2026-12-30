@@ -31,6 +31,9 @@ type
     [Test] procedure CreateAndGetByIdRoundTrip;
     [Test] procedure ListForUserFiltersByUser;
     [Test] procedure ListForUserFiltersByStatus;
+    /// <summary>After an undo the anchor must be the latest surviving step,
+    ///   and a redo must move it forward again.</summary>
+    [Test] procedure SyncLastStepFollowsUndoAndRedo;
   end;
 
 implementation
@@ -41,6 +44,7 @@ uses
   Models.AdventureU,
   Repositories.UsersU,
   Repositories.AdventuresU,
+  Repositories.StepsU,
   TestHelpers.DbU;
 
 const
@@ -147,6 +151,45 @@ begin
     Assert.AreEqual<Int64>(LActive, LList[0].Id);
     Assert.AreEqual('active', LList[0].Status);
   finally
+    LAdvs.Free;
+    LUsers.Free;
+    TDbHelper.Drop(LDb);
+  end;
+end;
+
+procedure TAdventuresRepoTests.SyncLastStepFollowsUndoAndRedo;
+var
+  LDb: string;
+  LUsers: TUsersRepo;
+  LAdvs: TAdventuresRepo;
+  LSteps: TStepsRepo;
+  LAid, LSetup, LFirst, LSecond: Int64;
+begin
+  LDb := TDbHelper.NewMemoryDb;
+  LUsers := TUsersRepo.Create(LDb);
+  LAdvs := TAdventuresRepo.Create(LDb);
+  LSteps := TStepsRepo.Create(LDb);
+  try
+    LAid := LAdvs.Create(LUsers.Insert('alice', 'h1'),
+      InsertSeedBook(LDb, 'forest', 'Livingstone'), 'run');
+    LSetup := LSteps.InsertSetup(LAid);
+    LFirst := LSteps.Insert(LAid, 0, 10, '', False, False, False);
+    LSecond := LSteps.Insert(LAid, 10, 20, '', False, False, False);
+    LAdvs.UpdateLastStep(LAid, LSecond);
+
+    LSteps.SetUndone(LSecond, True);
+    LAdvs.SyncLastStep(LAid);
+    Assert.AreEqual<Int64>(LFirst, LAdvs.GetById(LAid).LastStepId);
+
+    LSteps.SetUndone(LFirst, True);
+    LAdvs.SyncLastStep(LAid);
+    Assert.AreEqual<Int64>(LSetup, LAdvs.GetById(LAid).LastStepId);
+
+    LSteps.SetUndone(LSecond, False);
+    LAdvs.SyncLastStep(LAid);
+    Assert.AreEqual<Int64>(LSecond, LAdvs.GetById(LAid).LastStepId);
+  finally
+    LSteps.Free;
     LAdvs.Free;
     LUsers.Free;
     TDbHelper.Drop(LDb);

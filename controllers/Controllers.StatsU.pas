@@ -65,13 +65,17 @@ type
   TStatsController = class(TBaseController)
   strict private
     /// <summary>
-    ///   Loads the adventure and verifies it belongs to the current user.
-    ///   On miss writes a 404 response and returns False; the caller must
-    ///   Exit without touching the response further.
+    ///   Renders the stats panel plus the compact stats bar, which is swapped
+    ///   out of band.
     /// </summary>
-    function TryLoadOwnedAdventure(AAdvId: Int64;
-      out AAdv: TAdventure): Boolean;
+    procedure RenderStatsPanel(const AAdv: TAdventure);
   public
+    /// <summary>Returns the current stats panel; used after undo and redo.</summary>
+    [MVCPath('')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure GetPanel(AdvId: Int64);
+
     /// <summary>
     ///   Returns the value-edit modal fragment seeded with the current
     ///   value of the requested stat. Renders _value_modal.html.
@@ -118,19 +122,17 @@ implementation
 
 uses
   System.SysUtils, System.Generics.Collections,
-  JsonDataObjects,
   AppConfigU,
-  Repositories.AdventuresU,
   Repositories.StepsU,
   Repositories.StatChangesU,
-  Services.AdventureStateU;
+  Services.AdventureStateU,
+  Controllers.PlayViewU;
 
 const
   CMainConnection = 'FFMain';
-  CTriggerCloseAndGraph = '{"close-modal":{},"graph-changed":{}}';
+  CTriggerCommitted = '{"close-modal":{},"timeline-changed":{}}';
 
 resourcestring
-  SAdventureGone = 'Adventure not found.';
   SStatGone      = 'Stat not found.';
 
 /// <summary>
@@ -150,30 +152,23 @@ end;
 
 { TStatsController }
 
-function TStatsController.TryLoadOwnedAdventure(AAdvId: Int64;
-  out AAdv: TAdventure): Boolean;
-var
-  LRepo: TAdventuresRepo;
+procedure TStatsController.RenderStatsPanel(const AAdv: TAdventure);
 begin
-  Result := False;
-  LRepo := TAdventuresRepo.Create(CMainConnection);
-  try
-    if not LRepo.TryGetById(AAdvId, AAdv) then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-    if AAdv.UserId <> CurrentUserId then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-  finally
-    LRepo.Free;
-  end;
-  Result := True;
+  ViewData['adventure'] := BuildAdventureJson(AAdv);
+  ViewData['stats'] := BuildStatsJson(AAdv.Id,
+    ViewData['current_lang'].AsString, TAppConfig.DefaultLanguage);
+  ViewData['oob'] := True;
+  Render(RenderView('partials/_stats_panel') +
+    RenderView('partials/_stats_sticky'));
+end;
+
+procedure TStatsController.GetPanel(AdvId: Int64);
+var
+  LAdv: TAdventure;
+begin
+  RequireLogin;
+  if TryLoadOwnedAdventure(AdvId, LAdv) then
+    RenderStatsPanel(LAdv);
 end;
 
 procedure TStatsController.GetModal(AdvId, StatDefId: Int64);
@@ -309,9 +304,6 @@ var
   LOldValue, LNewValue: string;
   LChangesRepo: TStatChangesRepo;
   LStepsRepo: TStepsRepo;
-  LStats: TJsonArray;
-  LStatObj: TJsonObject;
-  LAdvObj: TJsonObject;
   LCurrentLang, LDefaultLang: string;
 begin
   RequireLogin;
@@ -381,42 +373,8 @@ begin
     LStepsRepo.Free;
   end;
 
-  // Re-render the stats panel fragment with the refreshed values.
-  LStats := TJsonArray.Create;
-  LStateSvc := TAdventureStateService.Create(CMainConnection);
-  try
-    LStatList := LStateSvc.GetStatsHistory(LAdv.Id, LCurrentLang, LDefaultLang);
-    try
-      for LStat in LStatList do
-      begin
-        LStatObj := LStats.AddObject;
-        LStatObj.L['stat_def_id']  := LStat.StatDefId;
-        LStatObj.S['display_name'] := LStat.DisplayName;
-        LStatObj.S['kind']         := LStat.Kind;
-        LStatObj.S['value']        := LStat.Value;
-        LStatObj.S['start_value']  := LStat.StartValue;
-        LStatObj.B['is_integer']   := SameText(LStat.Kind, 'integer');
-      end;
-    finally
-      LStatList.Free;
-    end;
-  finally
-    LStateSvc.Free;
-  end;
-
-  LAdvObj := TJsonObject.Create;
-  LAdvObj.L['id']           := LAdv.Id;
-  LAdvObj.S['title']        := LAdv.Title;
-  LAdvObj.S['status']       := LAdv.Status;
-  LAdvObj.L['book_id']      := LAdv.BookId;
-  LAdvObj.L['last_step_id'] := LAdv.LastStepId;
-
-  ViewData['adventure'] := LAdvObj;
-  ViewData['stats']     := LStats;
-
-  Context.Response.SetCustomHeader('HX-Trigger', CTriggerCloseAndGraph);
-
-  Render(RenderView('partials/_stats_panel'));
+  SendTriggers(CTriggerCommitted);
+  RenderStatsPanel(LAdv);
 end;
 
 end.

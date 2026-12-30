@@ -23,23 +23,26 @@ UI is available in **German** (default) and **English**.
   each book defines its own set. *Sorcery!*-style titles get an extra *Magic*
   stat; you can also define **custom books** with arbitrary stat fields from
   the UI.
-- **Inventory management** - pick up, drop, consume and use items as you go;
-  starting inventory is seeded from the book definition. Each item keeps a
-  stable identity and an optional description you can edit without rewriting
-  your history, all through touch-friendly add and edit dialogs.
+- **Inventory management** - items are grouped by category and can be searched.
+  Change quantities with "+" and "-" directly in the list. The starting
+  inventory comes from the book definition, and you can add your own items with
+  a description, charges and a stat effect.
+- **Potions and spell gems** - using one consumes a charge and applies its
+  effect to your stats. Undo restores both.
 - **Spells / abilities** - for spell-using books, casting a spell is recorded
   and consumption is reverted on undo.
 - **Soft-undo** - step back a move; stat changes, inventory pickups and spell
   uses are rolled back together.
-- **Timeline view** - chronological list of every section, jump and event,
-  paginated newest-first with a page size you choose.
+- **Timeline view** - chronological list of every section with the items gained
+  and lost, stat changes and fights of each step. It is paginated newest-first
+  with a page size you choose.
 - **Interactive graph view** - a Cytoscape.js graph of the sections you
   visited and the jumps between them. Revisits, branches and dead ends are
   visible at a glance.
-- **Combat helper** - a "Kampf" dialog tracks an enemy's Skill and Stamina and
-  counts the enemy down as you fight, with 1d6 / 2d6 rolls built in. Each
-  resolved fight is recorded against the current step and shown on the
-  timeline. You roll and decide; the app keeps score.
+- **Combat helper** - a "Kampf" dialog shows your own Skill, Stamina and Luck
+  next to the enemy's values. You count the hits on both sides and roll 1d6 or
+  2d6 in the dialog, with an optional dice animation. The fight and your losses
+  are saved together and shown on the timeline.
 - **Per-book notes** - a Notizen tab for takeaways that carry across every run
   of a book. Tag a note with a section number to see it again when you reach
   that section.
@@ -49,7 +52,12 @@ UI is available in **German** (default) and **English**.
 - **Previous-run insight** - a panel shows what your earlier runs of the same
   book did at your current section: where they went next, any fights, and your
   section notes.
-- **Dice roller** - built-in d6 / 2d6 roller for stat checks and combat.
+- **Dice roller** - built-in roller with 1d6 and 2d6. A book can define other
+  dice in the seed file.
+- **Book switch** - move a running adventure to another book. A preview shows
+  which stats carry over. Your path, inventory and fights are kept.
+- **Settings per device** - switch the dice animation on or off behind the gear
+  icon in the top bar.
 - **Multi-adventure** - keep several runs in parallel; switch between them
   freely.
 - **Multi-user** - sign up with just username + password (no email). Each
@@ -62,7 +70,8 @@ UI is available in **German** (default) and **English**.
 - **Localized** - full German and English interfaces, including localized
   stat names, item names and spell descriptions per book.
 - **Seeded catalog** - *The Citadel of Chaos*, *The Warlock of Firetop
-  Mountain* and *Deathtrap Dungeon* ship out of the box.
+  Mountain*, *Deathtrap Dungeon*, *The Forest of Doom* and *Scorpion Swamp* ship
+  out of the box.
 
 ## Quick start (deployment)
 
@@ -81,8 +90,7 @@ docker compose up -d
 xdg-open http://localhost:8099/signup
 ```
 
-The SQLite database is persisted at `./data/ffcompanion.db` next to the
-compose file. Sign up (username + password, no email), and you're in.
+The SQLite database is stored in the Docker volume `ffcompanion-data`. Sign up (username + password, no email), and you're in.
 
 ### Environment variables
 
@@ -101,12 +109,11 @@ mapping in `docker-compose.yaml` (e.g. `"9000:8080"`).
 
 ### Adding more books
 
-The seeded catalog covers three titles. **PRs to add further Fighting
+The seeded catalog covers five titles. **PRs to add further Fighting
 Fantasy books are very welcome** - they'll ship in the next release. Add an
-entry to [`data/books_seed.yaml`](data/books_seed.yaml) following the
-existing pattern (slug, English/German titles, per-book stats, starting
-inventory, and - for spell-using titles - the spell list with localized
-names and descriptions), then open a pull request.
+entry to [`data/books_seed.yaml`](data/books_seed.yaml) and open a pull request.
+An entry has a slug, English and German titles, stats and the starting inventory.
+Dice, potions and spells with localized names are optional.
 
 ### Translations
 
@@ -141,7 +148,7 @@ tests/         DUnitX test suite
 tests/bin/Win64/Debug/FFCompanionTests.exe
 ```
 
-113 tests cover migrations, repositories (including combat records and
-per-book notes), services (auth, localized title, YAML reader, book catalog,
-state folding, graph builder), and one end-to-end HTTP playthrough that drives
-a 6-step adventure (with an undo) and asserts the resulting `graph.json` shape.
+151 tests cover migrations, repositories, services and the HTTP layer. Twelve of
+them are end-to-end tests that start the server with a temporary database. One
+drives a 6-step adventure (with an undo) and asserts the resulting `graph.json`
+shape.

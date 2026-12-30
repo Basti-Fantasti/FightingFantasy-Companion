@@ -14,9 +14,9 @@
         <div class="field">
           <div class="control">
             {{if stat.is_magic}}
-              <input class="input" type="number" name="stat_{{:stat.id}}" value="{{:stat.default_value}}" id="spell-budget-input">
+              <input class="input" type="number" inputmode="numeric" name="stat_{{:stat.id}}" value="{{:stat.default_value}}" id="spell-budget-input">
             {{else}}
-              <input class="input" type="number" name="stat_{{:stat.id}}" value="{{:stat.default_value}}">
+              <input class="input" type="number" inputmode="numeric" name="stat_{{:stat.id}}" value="{{:stat.default_value}}">
             {{endif}}
           </div>
         </div>
@@ -40,18 +40,29 @@
       {{for item in gear}}
         <tr>
           <td>
-            <input type="checkbox" name="gear_keep_{{:item.slug}}" value="1" checked>
+            <label class="checkbox"><input type="checkbox" name="gear_keep_{{:item.slug}}" value="1" checked aria-label="{{:item.display_name}}"></label>
           </td>
           <td>
-            <input class="input is-small" type="text" name="gear_name_{{:item.slug}}" value="{{:item.display_name}}">
+            <input class="input" type="text" name="gear_name_{{:item.slug}}" value="{{:item.display_name}}">
           </td>
           <td>
-            <input class="input is-small" type="number" min="1" name="gear_qty_{{:item.slug}}" value="{{:item.quantity}}">
+            <input class="input" type="number" inputmode="numeric" min="1" name="gear_qty_{{:item.slug}}" value="{{:item.quantity}}">
           </td>
         </tr>
       {{endfor}}
     </tbody>
   </table>
+</div>
+{{endif}}
+
+{{if start_choices_present}}
+<div class="box mt-4">
+  <h2 class="title is-5">{{:l10n.start_choice_heading}}</h2>
+  {{for group in start_choices}}
+    {{for t in group.entries}}
+    <label class="radio ff-choice"><input type="radio" name="start_template" value="{{:t.id}}" required> {{:t.name}}</label>
+    {{endfor}}
+  {{endfor}}
 </div>
 {{endif}}
 
@@ -71,10 +82,10 @@
             <small>{{:spell.description}}</small>
           </td>
           <td style="width:10rem; text-align:right">
-            <button type="button" class="button is-small spell-dec" data-id="{{:spell.id}}">&minus;</button>
+            <button type="button" class="button spell-dec" data-id="{{:spell.id}}">&minus;</button>
             <span class="spell-count" data-id="{{:spell.id}}">0</span>
             <input type="hidden" name="spell_count_{{:spell.id}}" value="0" id="spell_count_{{:spell.id}}">
-            <button type="button" class="button is-small spell-inc" data-id="{{:spell.id}}">+</button>
+            <button type="button" class="button spell-inc" data-id="{{:spell.id}}">+</button>
           </td>
         </tr>
       {{endfor}}

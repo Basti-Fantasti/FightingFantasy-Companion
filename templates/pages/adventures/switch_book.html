@@ -1,0 +1,40 @@
+{{extends "../../layouts/base.html"}}
+{{block "title"}}{{:l10n.switch_title}} - {{:l10n.app_name}}{{endblock}}
+{{block "content"}}
+<h1 class="title">{{:l10n.switch_title}}</h1>
+<p class="subtitle is-6">{{:adventure.title}} &mdash; {{:book_title}}</p>
+<form method="get" action="/adventures/{{:adventure.id}}/book" class="box">
+  <div class="field">
+    <label class="label" for="switch-book">{{:l10n.switch_new_book}}</label>
+    <div class="select">
+      <select id="switch-book" name="book_id" required onchange="this.form.submit()">
+        <option value="">{{:l10n.adv_book_placeholder}}</option>
+        {{for book in books}}<option value="{{:book.id}}"{{if book.selected}} selected{{endif}}>{{:book.title}}</option>{{endfor}}
+      </select>
+    </div>
+  </div>
+  <noscript><button class="button">{{:l10n.switch_preview}}</button></noscript>
+</form>
+{{if has_target}}
+<form method="post" action="/adventures/{{:adventure.id}}/book" class="box">
+  <input type="hidden" name="book_id" value="{{:target_id}}">
+  <p>{{:l10n.switch_keeps}}</p>
+  {{if carried}}<p class="mt-2"><strong>{{:l10n.switch_carried}}</strong> {{:carried}}</p>{{endif}}
+  {{if hidden_stats}}<p class="mt-2"><strong>{{:l10n.switch_hidden}}</strong> {{:hidden_stats}}</p>{{endif}}
+  {{if added_stats}}<p class="mt-2"><strong>{{:l10n.switch_added}}</strong> {{:added_stats}}</p>{{endif}}
+  {{if hides_spells}}<p class="mt-2">{{:l10n.switch_spells}}</p>{{endif}}
+  {{if has_notes}}
+  <h2 class="ff-section-head mt-5">{{:l10n.switch_notes}}</h2>
+  <p class="help">{{:l10n.switch_notes_hint}}</p>
+  {{for n in notes}}
+  <label class="checkbox ff-choice"><input type="checkbox" name="note_{{:n.id}}" value="1">
+    <span>{{if n.has_section}}<strong>&sect;{{:n.section}}</strong> {{endif}}{{:n.body}}</span></label>
+  {{endfor}}
+  {{endif}}
+  <div class="buttons mt-5">
+    <button class="button is-primary">{{:l10n.switch_title}}</button>
+    <a class="button is-light" href="/adventures/{{:adventure.id}}">{{:l10n.btn_cancel}}</a>
+  </div>
+</form>
+{{endif}}
+{{endblock}}

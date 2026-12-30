@@ -39,6 +39,8 @@ type
     Quantity: Integer;
     /// <summary>Optional free-form note carried with the event.</summary>
     Note: string;
+    /// <summary>Charges consumed by a "use"; 0 for every other event.</summary>
+    ChargesUsed: Integer;
   end;
 
 implementation

@@ -80,6 +80,14 @@ type
     /// <summary>Sets the last_step_id column of a single adventure row.</summary>
     procedure UpdateLastStep(AId, ALastStepId: Int64);
 
+    /// <summary>
+    ///   Points last_step_id at the latest non-undone step (NULL when none is
+    ///   left). Call after an undo or redo: stat, inventory, spell and combat
+    ///   events anchor to last_step_id, and events anchored to an undone step
+    ///   are ignored when the current state is folded.
+    /// </summary>
+    procedure SyncLastStep(AId: Int64);
+
     /// <summary>Alias for UpdateLastStep; matches the service-layer naming
     /// convention used by callers that prefer SetXxx for property-like
     /// setters.</summary>
@@ -254,6 +262,21 @@ begin
   try
     LC.ExecSQL('UPDATE adventures SET last_step_id=:l WHERE id=:i',
       [ALastStepId, AId]);
+  finally
+    LC.Free;
+  end;
+end;
+
+procedure TAdventuresRepo.SyncLastStep(AId: Int64);
+var
+  LC: TFDConnection;
+begin
+  LC := NewConn(FConn);
+  try
+    LC.ExecSQL(
+      'UPDATE adventures SET last_step_id = (' +
+      'SELECT s.id FROM steps s WHERE s.adventure_id = adventures.id ' +
+      'AND s.undone = 0 ORDER BY s.seq DESC LIMIT 1) WHERE id=:i', [AId]);
   finally
     LC.Free;
   end;

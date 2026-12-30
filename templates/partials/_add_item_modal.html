@@ -2,27 +2,77 @@
   <div class="modal-background" onclick="document.dispatchEvent(new CustomEvent('close-modal'))"></div>
   <div class="modal-card">
     <header class="modal-card-head"><p class="modal-card-title">{{:l10n.inv_add_title}}</p></header>
-    <form hx-post="{{:commit_url}}" hx-target="#inventory-panel" hx-swap="outerHTML">
-      <section class="modal-card-body">
+    <section class="modal-card-body">
+      <p id="item-added" class="notification is-success" role="status" hidden></p>
+      {{if has_templates}}
+      <h3 class="ff-section-head">{{:l10n.inv_from_book}}</h3>
+      <div class="field">
+        <label class="label" for="tpl-qty">{{:l10n.lbl_quantity}}</label>
+        <span class="ff-qty" data-ff-stepper>
+          <button type="button" class="button" data-step="-1" aria-label="&minus;1">&minus;</button>
+          <input id="tpl-qty" class="input ff-numeric ff-short" type="number" inputmode="numeric" name="quantity" value="1" min="1">
+          <button type="button" class="button" data-step="1" aria-label="+1">+</button>
+        </span>
+      </div>
+      {{for group in templates}}
+      <p class="label mt-3">{{:group.label}}</p>
+      <div class="buttons">
+        {{for t in group.entries}}
+        <button type="button" class="button" hx-post="{{:commit_url}}"
+                hx-vals='{"kind":"gain","keep_open":"1","template_id":"{{:t.id}}","last_step_id":"{{:last_step_id}}"}'
+                hx-include="#tpl-qty" hx-disabled-elt="this"
+                hx-target="#inventory-panel" hx-swap="outerHTML">+ {{:t.name}}</button>
+        {{endfor}}
+      </div>
+      {{endfor}}
+      <h3 class="ff-section-head mt-5">{{:l10n.inv_custom}}</h3>
+      {{endif}}
+      <form id="add-item-form" hx-post="{{:commit_url}}" hx-target="#inventory-panel" hx-swap="outerHTML">
         <input type="hidden" name="kind" value="gain">
         <input type="hidden" name="last_step_id" value="{{:last_step_id}}">
         <div class="field">
-          <label class="label">{{:l10n.inv_item_name}}</label>
-          <div class="control"><input class="input" name="item_name" required autofocus></div>
+          <label class="label" for="add-name">{{:l10n.inv_item_name}}</label>
+          <input id="add-name" class="input" name="item_name" required>
         </div>
         <div class="field">
-          <label class="label">{{:l10n.lbl_quantity}}</label>
-          <div class="control"><input class="input ff-numeric" name="quantity" type="number" inputmode="numeric" value="1" min="1" style="max-width:6rem"></div>
+          <label class="label" for="add-qty">{{:l10n.lbl_quantity}}</label>
+          <input id="add-qty" class="input ff-numeric ff-short" name="quantity" type="number" inputmode="numeric" value="1" min="1">
         </div>
         <div class="field">
-          <label class="label">{{:l10n.inv_description}}</label>
-          <div class="control"><textarea class="textarea" name="description" rows="2"></textarea></div>
+          <label class="label" for="item-category">{{:l10n.lbl_category}}</label>
+          <div class="select"><select id="item-category" name="category">
+            {{for c in categories}}<option value="{{:c.key}}"{{if c.selected}} selected{{endif}}>{{:c.label}}</option>{{endfor}}
+          </select></div>
         </div>
-      </section>
-      <footer class="modal-card-foot">
-        <button type="button" class="button is-light" onclick="document.dispatchEvent(new CustomEvent('close-modal'))">{{:l10n.btn_cancel}}</button>
-        <button class="button is-primary">{{:l10n.inv_add_item}}</button>
-      </footer>
-    </form>
+        <details class="ff-more">
+          <summary>{{:l10n.inv_usage}}</summary>
+          <div class="field">
+            <label class="label" for="item-charges">{{:l10n.lbl_charges}}</label>
+            <input id="item-charges" class="input ff-numeric ff-short" type="number" inputmode="numeric" min="0" max="99" name="charges" value="{{:charges}}">
+            <p class="help">{{:l10n.inv_charges_hint}}</p>
+          </div>
+          <div class="field">
+            <label class="label" for="item-effect">{{:l10n.lbl_effect}}</label>
+            <div class="select"><select id="item-effect" name="effect_stat">
+              <option value="">{{:l10n.effect_none}}</option>
+              {{for e in effects}}<option value="{{:e.key}}"{{if e.selected}} selected{{endif}}>{{:e.label}}</option>{{endfor}}
+            </select></div>
+          </div>
+          <div class="field">
+            <label class="label" for="item-bonus">{{:l10n.lbl_bonus}}</label>
+            <input id="item-bonus" class="input ff-numeric ff-short" type="number" inputmode="numeric" name="effect_bonus" value="{{:effect_bonus}}">
+          </div>
+        </details>
+        <div class="field mt-3">
+          <label class="label" for="add-descr">{{:l10n.inv_description}}</label>
+          <textarea id="add-descr" class="textarea" name="description" rows="2"></textarea>
+        </div>
+        <label class="checkbox"><input type="checkbox" name="keep_open" value="1"> {{:l10n.inv_keep_open}}</label>
+      </form>
+    </section>
+    <footer class="modal-card-foot">
+      <button type="button" class="button is-light" onclick="document.dispatchEvent(new CustomEvent('close-modal'))">{{:l10n.btn_close}}</button>
+      <button class="button is-primary" form="add-item-form">{{:l10n.inv_add_item}}</button>
+    </footer>
   </div>
 </div>

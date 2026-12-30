@@ -12,7 +12,11 @@
         </span>
       </div>
       {{if current_user}}
-        <div class="navbar-item">{{:current_user.username}}</div>
+        <div class="navbar-item">
+          <button type="button" class="button is-light ff-settings-btn" aria-label="{{:l10n.settings_title}}" title="{{:l10n.settings_title}}"
+                  onclick="document.getElementById('settings-dialog').showModal()">&#9881;</button>
+        </div>
+        <div class="navbar-item ff-user">{{:current_user.username}}</div>
         <div class="navbar-item">
           <form method="post" action="/logout"><button class="button is-light">{{:l10n.nav_logout}}</button></form>
         </div>
@@ -22,3 +26,14 @@
     </div>
   </div>
 </nav>
+{{if current_user}}
+<dialog id="settings-dialog" class="ff-settings" aria-labelledby="settings-title">
+  <h2 class="title is-4" id="settings-title">{{:l10n.settings_title}}</h2>
+  <label class="ff-setting">
+    <input type="checkbox" data-ff-dice-animation>
+    <span>{{:l10n.settings_dice_animation}}</span>
+  </label>
+  <p class="help">{{:l10n.settings_device_hint}}</p>
+  <form method="dialog"><button class="button is-primary">{{:l10n.btn_close}}</button></form>
+</dialog>
+{{endif}}

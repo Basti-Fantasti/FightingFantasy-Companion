@@ -1,4 +1,6 @@
-<div id="spells-panel" class="box ff-charsheet">
+<div id="spells-panel" class="box ff-charsheet"
+     hx-get="/adventures/{{:adventure_id}}/spells"
+     hx-trigger="spells-changed from:body" hx-swap="outerHTML">
   <h3 class="ff-section-head">{{:l10n.adventures_spells_panel_heading}}</h3>
   <h4 class="ff-section-head" style="font-size:.85rem; border:none; margin-bottom:.4rem;">{{:l10n.adventures_spells_available}}</h4>
   {{if spells_available_none}}

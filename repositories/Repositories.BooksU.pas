@@ -58,6 +58,10 @@ type
     ///   upserted catalogue books by their stable identifier.
     /// </summary>
     function FindIdBySlug(const ASlug: string): Int64;
+    /// <summary>Stores the book's dice list; empty selects the default.</summary>
+    procedure SetDice(ABookId: Int64; const ADice: string);
+    /// <summary>Returns the book's dice list as written in the seed.</summary>
+    function GetDice(ABookId: Int64): string;
     /// <summary>Returns seed books plus the user's own custom books.</summary>
     function ListBooksForUser(AUserId: Int64): TArray<TBook>;
     /// <summary>Loads a single book row by id.</summary>
@@ -73,7 +77,7 @@ type
 implementation
 
 uses
-  System.SysUtils, System.DateUtils,
+  System.SysUtils, System.DateUtils, System.Variants,
   FireDAC.Comp.Client;
 
 const
@@ -218,6 +222,31 @@ begin
       Result := LQ.FieldByName('id').AsLargeInt;
   finally
     LQ.Free;
+    LC.Free;
+  end;
+end;
+
+procedure TBooksRepo.SetDice(ABookId: Int64; const ADice: string);
+var
+  LC: TFDConnection;
+begin
+  LC := NewConn(FConn);
+  try
+    LC.ExecSQL('UPDATE books SET dice=:d WHERE id=:b', [ADice, ABookId]);
+  finally
+    LC.Free;
+  end;
+end;
+
+function TBooksRepo.GetDice(ABookId: Int64): string;
+var
+  LC: TFDConnection;
+begin
+  LC := NewConn(FConn);
+  try
+    Result := VarToStr(LC.ExecSQLScalar(
+      'SELECT dice FROM books WHERE id=:b', [ABookId]));
+  finally
     LC.Free;
   end;
 end;

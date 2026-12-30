@@ -58,6 +58,8 @@ type
     DisplayName: string;
     /// <summary>Default quantity granted when a new adventure is created.</summary>
     Quantity: Integer;
+    /// <summary>Item category key (see Models.ItemTemplateU).</summary>
+    Category: string;
   end;
 
 implementation

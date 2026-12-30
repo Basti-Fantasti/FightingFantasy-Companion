@@ -259,7 +259,70 @@ const
     'created_at TEXT NOT NULL, ' +
     'updated_at TEXT NOT NULL)';
 
+  // Item templates (v0.3.0): items a book offers for quick adding.
+  SQL_ITEM_TEMPLATES = 'CREATE TABLE IF NOT EXISTS book_item_templates (' +
+    'id INTEGER PRIMARY KEY AUTOINCREMENT, ' +
+    'book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE, ' +
+    'slug TEXT NOT NULL, ' +
+    'ord INTEGER NOT NULL, ' +
+    'group_key TEXT NOT NULL DEFAULT '''', ' +
+    'start_choice INTEGER NOT NULL DEFAULT 0, ' +
+    'category TEXT NOT NULL DEFAULT ''other'', ' +
+    'charges INTEGER NOT NULL DEFAULT 0, ' +
+    'effect_stat TEXT NOT NULL DEFAULT '''', ' +
+    'effect_bonus INTEGER NOT NULL DEFAULT 0, ' +
+    'UNIQUE(book_id, slug))';
+
+  SQL_ITEM_TEMPLATE_TITLES =
+    'CREATE TABLE IF NOT EXISTS book_item_template_titles (' +
+    'template_id INTEGER NOT NULL REFERENCES book_item_templates(id) ' +
+    'ON DELETE CASCADE, ' +
+    'lang TEXT NOT NULL, ' +
+    'display_name TEXT NOT NULL, ' +
+    'PRIMARY KEY(template_id, lang))';
+
   FFMAIN_CONN_NAME = 'FFMain';
+
+/// <summary>
+///   Adds a column when the table does not have it yet. Returns True when the
+///   column was created, so callers can run a one-time backfill.
+/// </summary>
+function EnsureColumn(AConn: TFDConnection;
+  const ATable, AColumn, ADefinition: string): Boolean;
+begin
+  Result := Integer(AConn.ExecSQLScalar(
+    'SELECT COUNT(*) FROM pragma_table_info(''' + ATable + ''') ' +
+    'WHERE name=''' + AColumn + '''')) = 0;
+  if Result then
+    AConn.ExecSQL('ALTER TABLE ' + ATable + ' ADD COLUMN ' + AColumn + ' ' +
+      ADefinition);
+end;
+
+/// <summary>
+///   v0.3.0 columns: dice per book, item metadata, charge uses. Items already
+///   recorded on a setup step were starting gear and are filed as such.
+/// </summary>
+procedure EnsureV030Columns(AConn: TFDConnection);
+begin
+  EnsureColumn(AConn, 'books', 'dice', 'TEXT NOT NULL DEFAULT ''''');
+  EnsureColumn(AConn, 'book_starting_items', 'category',
+    'TEXT NOT NULL DEFAULT ''gear''');
+  EnsureColumn(AConn, 'inventory_items', 'charges',
+    'INTEGER NOT NULL DEFAULT 0');
+  EnsureColumn(AConn, 'inventory_items', 'effect_stat',
+    'TEXT NOT NULL DEFAULT ''''');
+  EnsureColumn(AConn, 'inventory_items', 'effect_bonus',
+    'INTEGER NOT NULL DEFAULT 0');
+  EnsureColumn(AConn, 'inventory_events', 'charges_used',
+    'INTEGER NOT NULL DEFAULT 0');
+  EnsureColumn(AConn, 'inventory_events', 'stat_change_id',
+    'INTEGER NOT NULL DEFAULT 0');
+  if EnsureColumn(AConn, 'inventory_items', 'category',
+    'TEXT NOT NULL DEFAULT ''other''') then
+    AConn.ExecSQL('UPDATE inventory_items SET category=''gear'' WHERE id IN (' +
+      'SELECT e.item_id FROM inventory_events e ' +
+      'JOIN steps s ON s.id=e.step_id WHERE s.kind=''setup'')');
+end;
 
 /// <summary>
 ///   Adds inventory_events.item_id if missing and backfills it from the
@@ -326,9 +389,12 @@ begin
     LConn.ExecSQL(SQL_DICE);
     LConn.ExecSQL(SQL_COMBAT);
     LConn.ExecSQL(SQL_BOOKNOTES);
+    LConn.ExecSQL(SQL_ITEM_TEMPLATES);
+    LConn.ExecSQL(SQL_ITEM_TEMPLATE_TITLES);
     for LStmt in SQL_INDICES do
       LConn.ExecSQL(LStmt);
     EnsureInventoryItemId(LConn);
+    EnsureV030Columns(LConn);
   finally
     LConn.Free;
   end;

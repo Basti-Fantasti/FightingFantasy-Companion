@@ -62,7 +62,9 @@ uses
   Services.BookCatalogU,
   Controllers.AuthU,
   Controllers.BooksU,
+  Controllers.AdventureCreateU,
   Controllers.AdventuresU,
+  Controllers.BookSwitchU,
   Controllers.StepsU,
   Controllers.StatsU,
   Controllers.InventoryU,
@@ -115,13 +117,25 @@ begin
       Config[TMVCConfigKey.DefaultContentType] := TMVCMediaType.TEXT_HTML;
     end);
   FMVC.SetViewEngine(TMVCTemplateProViewEngine);
+  // Without Cache-Control a browser guesses how long a file stays valid and can
+  // keep an old stylesheet for days. "no-cache" makes it ask first; unchanged
+  // files are answered with 304.
   FMVC.AddMiddleware(TMVCStaticFilesMiddleware.Create('/static',
-    TPath.Combine(TAppConfig.AppPath, 'static')));
+    TPath.Combine(TAppConfig.AppPath, 'static'),
+    TMVCStaticFilesDefaults.INDEX_DOCUMENT, True,
+    procedure(const AContext: TWebContext; var APathInfo: string;
+      var AAllow: Boolean)
+    begin
+      AContext.Response.SetCustomHeader('Cache-Control', 'no-cache');
+    end));
   FMVC.AddMiddleware(UseMemorySessionMiddleware(0));
 
   FMVC.AddController(TAuthController);
   FMVC.AddController(TBooksController);
+  // Before TAdventuresController: /adventures/new must not match ($Id).
+  FMVC.AddController(TAdventureCreateController);
   FMVC.AddController(TAdventuresController);
+  FMVC.AddController(TBookSwitchController);
   FMVC.AddController(TStepsController);
   FMVC.AddController(TStatsController);
   FMVC.AddController(TInventoryController);

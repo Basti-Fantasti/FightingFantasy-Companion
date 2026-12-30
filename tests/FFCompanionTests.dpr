@@ -91,10 +91,16 @@ uses
   Models.DiceRollU in '..\models\Models.DiceRollU.pas',
   Repositories.DiceRollsU in '..\repositories\Repositories.DiceRollsU.pas',
   WebModuleU in '..\webmodule\WebModuleU.pas' {FFWebModule: TWebModule},
+  Tests.E2E.BaseU in 'Tests.E2E.BaseU.pas',
   Tests.E2E.PlaythroughU in 'Tests.E2E.PlaythroughU.pas',
+  Tests.E2E.V030U in 'Tests.E2E.V030U.pas',
   Tests.SafeRedirectU in 'Tests.SafeRedirectU.pas',
   Tests.Services.RememberTokenU in 'Tests.Services.RememberTokenU.pas',
-  Tests.AppConfigU in 'Tests.AppConfigU.pas';
+  Tests.AppConfigU in 'Tests.AppConfigU.pas',
+  Tests.Services.V030U in 'Tests.Services.V030U.pas',
+  Services.CombatU in '..\services\Services.CombatU.pas',
+  Services.AssetVersionU in '..\services\Services.AssetVersionU.pas',
+  Tests.Services.AssetVersionU in 'Tests.Services.AssetVersionU.pas';
 
 var
   LRunner: ITestRunner;
@@ -102,6 +108,8 @@ var
   LLogger: ITestLogger;
 begin
   try
+    // Enables --include:<category> / --exclude:<category> / --run:<name>.
+    TDUnitX.CheckCommandLine;
     LRunner := TDUnitX.CreateRunner;
     LRunner.UseRTTI := True;
     LLogger := TDUnitXConsoleLogger.Create(True);

@@ -49,7 +49,7 @@ type
     ///   ord and quantity.
     /// </summary>
     function Upsert(ABookId: Int64; const ASlug: string;
-      AOrd, AQuantity: Integer): Int64;
+      AOrd, AQuantity: Integer; const ACategory: string = 'gear'): Int64;
 
     /// <summary>Replaces all localised titles for the given starting item.</summary>
     procedure SetTitles(AStartingItemId: Int64;
@@ -83,18 +83,19 @@ begin
 end;
 
 function TBookStartingItemsRepo.Upsert(ABookId: Int64; const ASlug: string;
-  AOrd, AQuantity: Integer): Int64;
+  AOrd, AQuantity: Integer; const ACategory: string = 'gear'): Int64;
 var
   LC: TFDConnection;
 begin
   LC := NewConn(FConn);
   try
     LC.ExecSQL(
-      'INSERT INTO book_starting_items (book_id, slug, ord, quantity) ' +
-      'VALUES (:b, :s, :o, :q) ' +
+      'INSERT INTO book_starting_items (book_id, slug, ord, quantity, category) ' +
+      'VALUES (:b, :s, :o, :q, :c) ' +
       'ON CONFLICT(book_id, slug) DO UPDATE SET ' +
-      'ord = excluded.ord, quantity = excluded.quantity',
-      [ABookId, ASlug, AOrd, AQuantity]);
+      'ord = excluded.ord, quantity = excluded.quantity, ' +
+      'category = excluded.category',
+      [ABookId, ASlug, AOrd, AQuantity, ACategory]);
     Result := LC.ExecSQLScalar(
       'SELECT id FROM book_starting_items WHERE book_id=:b AND slug=:s',
       [ABookId, ASlug]);
@@ -147,7 +148,7 @@ begin
     LQ.Open(
       'SELECT bsi.slug, ' +
       '       COALESCE(t1.display_name, t2.display_name) AS name, ' +
-      '       bsi.quantity ' +
+      '       bsi.quantity, bsi.category ' +
       'FROM book_starting_items bsi ' +
       'LEFT JOIN book_starting_item_titles t1 ' +
       '  ON t1.starting_item_id = bsi.id AND t1.lang = :lang ' +
@@ -163,6 +164,7 @@ begin
       LR.Slug        := LQ.FieldByName('slug').AsString;
       LR.DisplayName := LQ.FieldByName('name').AsString;
       LR.Quantity    := LQ.FieldByName('quantity').AsInteger;
+      LR.Category    := LQ.FieldByName('category').AsString;
       Result := Result + [LR];
       LQ.Next;
     end;

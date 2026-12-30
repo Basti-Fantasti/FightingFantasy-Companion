@@ -1,31 +1,33 @@
 {{extends "../../layouts/base.html"}}
 {{block "title"}}{{:adventure.title}} - {{:l10n.app_name}}{{endblock}}
 {{block "content"}}
-<div class="ff-stats-sticky" aria-hidden="false">
-  {{for stat in stats}}
-    {{if stat.is_integer}}
-    <span><span class="ff-sticky-label">{{:stat.display_name}}</span> <b>{{:stat.value}}</b></span>
-    {{endif}}
-  {{endfor}}
-</div>
+{{include "../../partials/_stats_sticky.html"}}
 
 <div class="level">
   <div class="level-left">
     <div>
       <h1 class="title">{{:adventure.title}}</h1>
-      <p class="subtitle is-6">{{:book_title}} &mdash; {{:l10n.lbl_status}}: {{:adventure.status}}</p>
+      <p class="subtitle is-6">{{:book_title}} &mdash; {{:l10n.lbl_status}}: {{:status_label}}</p>
     </div>
   </div>
   <div class="level-right">
     <form method="post" action="/adventures/{{:adventure.id}}/status" class="buttons">
+      <a class="button" href="/adventures/{{:adventure.id}}/book">{{:l10n.switch_title}}</a>
       <button class="button is-success" name="status" value="completed">{{:l10n.adv_btn_complete}}</button>
       <button class="button is-warning" name="status" value="abandoned">{{:l10n.adv_btn_abandon}}</button>
     </form>
   </div>
 </div>
 
-<div class="columns">
-  <div class="column is-one-third">
+<div class="ff-play">
+  <div class="ff-play-form">
+    {{include "../../partials/_step_form.html"}}
+    <div id="prior-decisions"
+         hx-get="/adventures/{{:adventure.id}}/prior-decisions"
+         hx-trigger="load, step-logged from:body, graph-changed from:body"
+         hx-swap="innerHTML"></div>
+  </div>
+  <div class="ff-play-side">
     {{include "../../partials/_stats_panel.html"}}
     {{include "../../partials/_inventory_panel.html"}}
     {{if spells_panel_visible}}
@@ -33,12 +35,7 @@
     {{endif}}
     {{include "../../partials/_dice_panel.html"}}
   </div>
-  <div class="column">
-    {{include "../../partials/_step_form.html"}}
-    <div id="prior-decisions"
-         hx-get="/adventures/{{:adventure.id}}/prior-decisions"
-         hx-trigger="load, step-logged from:body, graph-changed from:body"
-         hx-swap="innerHTML"></div>
+  <div class="ff-play-log">
     <div class="ff-tabs" role="tablist" data-ff-tabs>
       <button type="button" role="tab" id="tab-timeline" aria-controls="panel-timeline" aria-selected="true">{{:l10n.tab_timeline}}</button>
       <button type="button" role="tab" id="tab-graph"    aria-controls="panel-graph"    aria-selected="false">{{:l10n.tab_graph}}</button>
@@ -48,7 +45,7 @@
       <div class="field is-grouped is-justify-content-flex-end mb-2">
         <label class="label is-small mr-2 mt-2" for="timeline-page-size">{{:l10n.timeline_page_size}}</label>
         <div class="control">
-          <div class="select is-small">
+          <div class="select">
             <select id="timeline-page-size">
               <option value="10">10</option>
               <option value="20">20</option>
@@ -69,7 +66,7 @@
 <div id="modal-host"></div>
 {{endblock}}
 {{block "scripts"}}
-<script src="/static/js/cytoscape.min.js"></script>
+<script src="/static/js/cytoscape.min.js?v={{:asset_version}}"></script>
 <script>
   window.ffAdventureId = {{:adventure.id}};
   let ffCy = null;

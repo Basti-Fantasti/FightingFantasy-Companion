@@ -1,5 +1,8 @@
-<div id="combat-dice" class="has-text-centered">
+<div id="combat-dice" class="has-text-centered" aria-live="polite">
   {{if last_roll}}
-  <span class="ff-numeric">&#127922; {{:last_roll.expression}} = <span class="ff-dice-result">{{:last_roll.result}}</span></span>
+  <span class="ff-roll">
+    {{for face in last_roll.faces}}<span class="ff-die" aria-hidden="true"><span class="ff-cube" data-value="{{:face.value}}"><i></i><i></i><i></i><i></i><i></i><i></i></span></span>{{endfor}}
+    <span class="ff-roll-result ff-numeric">{{:last_roll.expression}} = <span class="ff-dice-result">{{:last_roll.result}}</span></span>
+  </span>
   {{endif}}
 </div>

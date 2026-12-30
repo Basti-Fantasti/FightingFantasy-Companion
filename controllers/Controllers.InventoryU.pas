@@ -1,46 +1,27 @@
 {*******************************************************************************
   Unit Name: Controllers.InventoryU
-  Purpose: HTTP controller for the inventory panel and touch value editor
+  Purpose: HTTP controller for the inventory panel and item dialogs
 
   Author: Bastian Teufel
-  Created: 2026-05-27
+  Created: 2026-12-30
 
   Copyright (c) 1984-2026 GTR mbH
 
   Description:
-    Defines TInventoryController, mounted under /adventures/:adv_id/inventory.
-    Six actions back the panel, item modals, and metadata edits:
+    Mounted under /adventures/:adv_id/inventory:
 
-      POST /adventures/:id/inventory                        - PostEvent (commit)
-      POST /adventures/:id/inventory/preview                - PostPreview (qty sub-fragment)
-      GET  /adventures/:id/inventory/items/:id/modal        - GetItemModal (item detail modal)
-      GET  /adventures/:id/inventory/add/modal              - GetAddModal (add-item modal)
-      POST /adventures/:id/inventory/items/:id/rename       - PostRename (metadata)
-      POST /adventures/:id/inventory/items/:id/description  - PostDescription (metadata)
+      GET  /                       - current panel (after undo/redo)
+      POST /                       - gain, lose or set a quantity
+      POST /preview                - quantity sub-fragment, never writes
+      GET  /items/:id/modal        - item details
+      POST /items/:id/details      - name, description, category, charges
+      POST /items/:id/use          - consume a charge and apply the effect
+      POST /events/:id/revert      - take back the latest item event
+      GET  /add/modal              - add dialog with the book's templates
 
-    PostEvent persists a new inventory_events row of kind 'gain', 'lose', or
-    'modify' against the adventure's current step. The form on the panel
-    submits the lose / gain variants directly; the value-modal commits a
-    'modify' with the new working quantity. After the insert the step's
-    flag_item marker is set so the timeline icon reflects the mutation, and
-    the response is the refreshed _inventory_panel.html fragment paired with
-    an HX-Trigger that closes any open modal and refreshes the graph tab.
-
-    GetItemModal loads an item by id, resolves its current quantity through
-    TAdventureStateService.GetCurrentInventory, and renders the consolidated
-    _item_modal partial combining rename, description, and quantity editing.
-
-    PostPreview is stateless — same +/- math as the stats preview — and never
-    touches the database. It renders the _item_qty sub-fragment only, so an
-    in-progress description edit in the modal is never discarded by a ± click.
-    The original / working / delta values round-trip as form fields.
-
-  Dependencies:
-    - DMVCFramework (MVCFramework, MVCFramework.Commons)
-    - Controllers.BaseU (TBaseController, RequireLogin, L10n)
-    - Repositories.AdventuresU, Repositories.StepsU,
-      Repositories.InventoryEventsU
-    - Services.AdventureStateU
+    Every change is stored as an event on the current step. Responses carry
+    the refreshed panel plus client events for timeline, stats and the undo
+    offer.
 *******************************************************************************}
 
 unit Controllers.InventoryU;
@@ -49,37 +30,43 @@ interface
 
 uses
   MVCFramework, MVCFramework.Commons,
-  Models.AdventureU,
+  JsonDataObjects,
+  Models.AdventureU, Models.ItemTemplateU,
   Controllers.BaseU;
 
 type
-  /// <summary>
-  ///   Controller backing the inventory panel and in-place value editor.
-  ///   Every action verifies the adventure belongs to the current user and
-  ///   returns 404 on mismatch to avoid leaking adventure ids.
-  /// </summary>
+  /// <summary>Controller backing the inventory panel and item dialogs.</summary>
   [MVCPath('/adventures/($AdvId)/inventory')]
   TInventoryController = class(TBaseController)
   strict private
+    /// <summary>Renders the inventory panel fragment.</summary>
+    procedure RenderInventoryPanel(const AAdv: TAdventure);
     /// <summary>
-    ///   Loads the adventure and verifies it belongs to the current user.
-    ///   On miss writes a 404 response and returns False; the caller must
-    ///   Exit without touching the response further.
+    ///   Rejects writes from a stale page (409) or without a step (400).
     /// </summary>
-    function TryLoadOwnedAdventure(AAdvId: Int64;
-      out AAdv: TAdventure): Boolean;
+    function CheckStep(const AAdv: TAdventure;
+      const ALastStepRaw: string): Boolean;
+    /// <summary>Reads category, charges and effect from the form.</summary>
+    function MetaFromForm: TItemMeta;
+    /// <summary>
+    ///   Resolves the item of a PostEvent request: by id, by book template or
+    ///   by name (created on demand). Returns 0 after sending an error.
+    /// </summary>
+    function ResolveItem(const AAdv: TAdventure; AItemId: Int64;
+      const AItemName: string; out AName: string): Int64;
+    /// <summary>Adds the "undo" offer for an event to the client events.</summary>
+    procedure OfferUndo(ATriggers: TJsonObject; AAdvId, AEventId: Int64;
+      const AText: string);
+  public
+    /// <summary>Returns the current inventory panel.</summary>
+    [MVCPath('')]
+    [MVCHTTPMethod([httpGET])]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure GetPanel(AdvId: Int64);
 
     /// <summary>
-    ///   Re-renders the inventory panel fragment for the given adventure.
-    ///   Used as the success response of every PostEvent variant.
-    /// </summary>
-    procedure RenderInventoryPanel(const AAdv: TAdventure);
-  public
-    /// <summary>
-    ///   Persists a single inventory event ('gain', 'lose', or 'modify')
-    ///   against the current step. Sets flag_item on the step and returns
-    ///   the refreshed inventory panel fragment with an HX-Trigger that
-    ///   closes any open modal and refreshes the graph tab.
+    ///   Stores a 'gain', 'lose' or 'modify' event on the current step and
+    ///   returns the refreshed panel.
     /// </summary>
     [MVCPath('')]
     [MVCHTTPMethod([httpPOST])]
@@ -90,14 +77,12 @@ type
       [MVCFromContentField('item_id', '0')] AItemIdRaw: string;
       [MVCFromContentField('item_name', '')] AItemName: string;
       [MVCFromContentField('quantity', '1')] AQuantityRaw: string;
-      [MVCFromContentField('note', '')] ANote: string;
       [MVCFromContentField('description', '')] ADescription: string;
       [MVCFromContentField('last_step_id', '')] ALastStepRaw: string);
 
     /// <summary>
     ///   Stateless re-render of the quantity sub-fragment with an updated
-    ///   working quantity and delta display. Computes new_working = working +
-    ///   delta and delta_display from (new_working - original). Never writes.
+    ///   working quantity and delta display. Never writes.
     /// </summary>
     [MVCPath('/preview')]
     [MVCHTTPMethod([httpPOST])]
@@ -105,61 +90,68 @@ type
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure PostPreview(AdvId: Int64;
       [MVCFromContentField('item_id', '0')] AItemIdRaw: string;
-      [MVCFromContentField('item_name', '')] AItemName: string;
       [MVCFromContentField('original', '')] AOriginalRaw: string;
       [MVCFromContentField('working', '')] AWorkingRaw: string;
       [MVCFromContentField('delta', '0')] ADeltaRaw: string);
 
-    /// <summary>Renders the consolidated item modal for an item by id.</summary>
+    /// <summary>Renders the item details dialog.</summary>
     [MVCPath('/items/($ItemId)/modal')]
     [MVCHTTPMethod([httpGET])]
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure GetItemModal(AdvId, ItemId: Int64);
 
-    /// <summary>Renders the empty add-item modal.</summary>
+    /// <summary>Saves an item's metadata; not a timeline event.</summary>
+    [MVCPath('/items/($ItemId)/details')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure PostDetails(AdvId, ItemId: Int64;
+      [MVCFromContentField('name', '')] AName: string;
+      [MVCFromContentField('description', '')] ADescription: string);
+
+    /// <summary>Consumes one charge and applies the item's effect.</summary>
+    [MVCPath('/items/($ItemId)/use')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure PostUse(AdvId, ItemId: Int64;
+      [MVCFromContentField('last_step_id', '')] ALastStepRaw: string);
+
+    /// <summary>Takes back the latest event of an item.</summary>
+    [MVCPath('/events/($EventId)/revert')]
+    [MVCHTTPMethod([httpPOST])]
+    [MVCProduces(TMVCMediaType.TEXT_HTML)]
+    procedure PostRevert(AdvId, EventId: Int64);
+
+    /// <summary>Renders the add-item dialog.</summary>
     [MVCPath('/add/modal')]
     [MVCHTTPMethod([httpGET])]
     [MVCProduces(TMVCMediaType.TEXT_HTML)]
     procedure GetAddModal(AdvId: Int64);
-
-    /// <summary>Renames an item (metadata, not a timeline event).</summary>
-    [MVCPath('/items/($ItemId)/rename')]
-    [MVCHTTPMethod([httpPOST])]
-    [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
-    [MVCProduces(TMVCMediaType.TEXT_HTML)]
-    procedure PostRename(AdvId, ItemId: Int64;
-      [MVCFromContentField('name', '')] AName: string);
-
-    /// <summary>Updates an item's description (metadata).</summary>
-    [MVCPath('/items/($ItemId)/description')]
-    [MVCHTTPMethod([httpPOST])]
-    [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
-    [MVCProduces(TMVCMediaType.TEXT_HTML)]
-    procedure PostDescription(AdvId, ItemId: Int64;
-      [MVCFromContentField('description', '')] ADescription: string);
   end;
 
 implementation
 
 uses
-  System.SysUtils, System.NetEncoding, System.Generics.Collections,
-  JsonDataObjects,
-  Repositories.AdventuresU,
+  System.SysUtils, System.Generics.Collections,
+  AppConfigU,
   Repositories.StepsU,
   Repositories.InventoryEventsU,
   Repositories.InventoryItemsU,
-  Services.AdventureStateU;
+  Repositories.ItemTemplatesU,
+  Services.AdventureStateU,
+  Services.InventoryActionsU,
+  Controllers.PlayViewU;
 
 const
-  CMainConnection      = 'FFMain';
-  CTriggerCloseAndGraph = '{"close-modal":{},"graph-changed":{}}';
-  CTriggerCloseOnly    = '{"close-modal":{}}';
+  CMainConnection = 'FFMain';
   CKindGain   = 'gain';
   CKindLose   = 'lose';
   CKindModify = 'modify';
+  // From this number of items on the panel shows a search field.
+  CSearchThreshold = 10;
 
 resourcestring
-  SAdventureGone = 'Adventure not found.';
   SItemGone      = 'Item not found.';
   SInvalidKind   = 'Invalid inventory event kind.';
   SInvalidQty    = 'Quantity must be a non-negative integer.';
@@ -179,349 +171,405 @@ begin
     Result := IntToStr(ADelta);
 end;
 
-{ TInventoryController }
-
-function TInventoryController.TryLoadOwnedAdventure(AAdvId: Int64;
-  out AAdv: TAdventure): Boolean;
+/// <summary>Units of an item left in the current inventory.</summary>
+function CurrentQuantity(AAdvId, AItemId: Int64): Integer;
 var
-  LRepo: TAdventuresRepo;
-begin
-  Result := False;
-  LRepo := TAdventuresRepo.Create(CMainConnection);
-  try
-    if not LRepo.TryGetById(AAdvId, AAdv) then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-    if AAdv.UserId <> CurrentUserId then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-  finally
-    LRepo.Free;
-  end;
-  Result := True;
-end;
-
-procedure TInventoryController.RenderInventoryPanel(const AAdv: TAdventure);
-var
-  LStateSvc: TAdventureStateService;
+  LState: TAdventureStateService;
   LItems: TList<TInventoryItem>;
   LItem: TInventoryItem;
-  LInventory: TJsonArray;
-  LObj: TJsonObject;
-  LAdvObj: TJsonObject;
 begin
-  LInventory := TJsonArray.Create;
-  LStateSvc := TAdventureStateService.Create(CMainConnection);
+  Result := 0;
+  LState := TAdventureStateService.Create(CMainConnection);
   try
-    LItems := LStateSvc.GetCurrentInventory(AAdv.Id);
+    LItems := LState.GetCurrentInventory(AAdvId);
     try
       for LItem in LItems do
-      begin
-        LObj := LInventory.AddObject;
-        LObj.L['id']          := LItem.Id;
-        LObj.S['name']        := LItem.Name;
-        // Kept for backwards compatibility; not used by the current panel template.
-        LObj.S['name_url']    := TNetEncoding.URL.Encode(LItem.Name);
-        LObj.S['description'] := LItem.Description;
-        LObj.I['quantity']    := LItem.Quantity;
-      end;
+        if LItem.Id = AItemId then
+          Result := LItem.Quantity;
     finally
       LItems.Free;
     end;
   finally
-    LStateSvc.Free;
+    LState.Free;
   end;
+end;
 
-  LAdvObj := TJsonObject.Create;
-  LAdvObj.L['id']           := AAdv.Id;
-  LAdvObj.S['title']        := AAdv.Title;
-  LAdvObj.S['status']       := AAdv.Status;
-  LAdvObj.L['book_id']      := AAdv.BookId;
-  LAdvObj.L['last_step_id'] := AAdv.LastStepId;
+/// <summary>Base URL of the inventory endpoints.</summary>
+function InventoryUrl(AAdvId: Int64): string;
+begin
+  Result := '/adventures/' + IntToStr(AAdvId) + '/inventory';
+end;
 
-  ViewData['adventure'] := LAdvObj;
-  ViewData['inventory'] := LInventory;
+{ TInventoryController }
 
+procedure TInventoryController.RenderInventoryPanel(const AAdv: TAdventure);
+var
+  LCount: Integer;
+begin
+  ViewData['adventure'] := BuildAdventureJson(AAdv);
+  ViewData['inventory'] := BuildInventoryJson(AAdv.Id, L10n, LCount);
+  ViewData['inventory_search'] := LCount >= CSearchThreshold;
+  ViewData['inventory_empty'] := LCount = 0;
   Render(RenderView('partials/_inventory_panel'));
 end;
 
+function TInventoryController.CheckStep(const AAdv: TAdventure;
+  const ALastStepRaw: string): Boolean;
+begin
+  Result := False;
+  if StrToInt64Def(Trim(ALastStepRaw), 0) <> AAdv.LastStepId then
+    RenderError(HTTP_STATUS.Conflict, L10n('flash_concurrency'))
+  else if AAdv.LastStepId = 0 then
+    RenderError(HTTP_STATUS.BadRequest, L10n('flash_no_current_step'))
+  else
+    Result := True;
+end;
+
+function TInventoryController.MetaFromForm: TItemMeta;
+begin
+  Result := TItemMeta.Make(
+    Context.Request.ContentParam('category'),
+    StrToIntDef(Trim(Context.Request.ContentParam('charges')), 0),
+    Context.Request.ContentParam('effect_stat'),
+    StrToIntDef(Trim(Context.Request.ContentParam('effect_bonus')), 0));
+end;
+
+procedure TInventoryController.OfferUndo(ATriggers: TJsonObject;
+  AAdvId, AEventId: Int64; const AText: string);
+var
+  LOffer: TJsonObject;
+begin
+  LOffer := ATriggers.O['offer-undo'];
+  LOffer.S['url']  := InventoryUrl(AAdvId) + '/events/' + IntToStr(AEventId) +
+    '/revert';
+  LOffer.S['text'] := AText;
+  LOffer.S['label'] := L10n('btn_undo');
+end;
+
+function TInventoryController.ResolveItem(const AAdv: TAdventure;
+  AItemId: Int64; const AItemName: string; out AName: string): Int64;
+var
+  LItems: TInventoryItemsRepo;
+  LTemplates: TItemTemplatesRepo;
+  LTemplate: TItemTemplate;
+  LTemplateId: Int64;
+begin
+  Result := 0;
+  LTemplateId := StrToInt64Def(Context.Request.ContentParam('template_id'), 0);
+  LItems := TInventoryItemsRepo.Create(CMainConnection);
+  LTemplates := TItemTemplatesRepo.Create(CMainConnection);
+  try
+    if AItemId > 0 then
+    try
+      AName := LItems.GetById(AAdv.Id, AItemId).Name;
+      Result := AItemId;
+    except
+      on EInventoryItemNotFound do
+        RenderError(HTTP_STATUS.NotFound, SItemGone);
+    end
+    else if LTemplateId > 0 then
+    begin
+      if LTemplates.TryGet(AAdv.BookId, LTemplateId,
+        ViewData['current_lang'].AsString, LTemplate) then
+      begin
+        AName := LTemplate.DisplayName;
+        Result := LItems.FindOrCreateWithMeta(AAdv.Id, AName, LTemplate.Meta);
+      end
+      else
+        RenderError(HTTP_STATUS.NotFound, SItemGone);
+    end
+    else
+    begin
+      AName := Trim(AItemName);
+      if AName = '' then
+        RenderError(HTTP_STATUS.BadRequest, SItemNameReq)
+      else
+        Result := LItems.FindOrCreateWithMeta(AAdv.Id, AName, MetaFromForm);
+    end;
+  finally
+    LTemplates.Free;
+    LItems.Free;
+  end;
+end;
+
+procedure TInventoryController.GetPanel(AdvId: Int64);
+var
+  LAdv: TAdventure;
+begin
+  RequireLogin;
+  if TryLoadOwnedAdventure(AdvId, LAdv) then
+    RenderInventoryPanel(LAdv);
+end;
+
 procedure TInventoryController.PostEvent(AdvId: Int64;
-  AKind, AItemIdRaw, AItemName, AQuantityRaw, ANote, ADescription,
+  AKind, AItemIdRaw, AItemName, AQuantityRaw, ADescription,
   ALastStepRaw: string);
 var
   LAdv: TAdventure;
   LQuantity: Integer;
-  LClientLastStep: Int64;
+  LItemId, LEventId: Int64;
   LName: string;
-  LItemId: Int64;
-  LRepo: TInventoryEventsRepo;
-  LItemsRepo: TInventoryItemsRepo;
-  LStepsRepo: TStepsRepo;
+  LEvents: TInventoryEventsRepo;
+  LItems: TInventoryItemsRepo;
+  LSteps: TStepsRepo;
+  LTriggers: TJsonObject;
 begin
   RequireLogin;
   if not TryLoadOwnedAdventure(AdvId, LAdv) then
     Exit;
 
   AKind := LowerCase(Trim(AKind));
-  LName := Trim(AItemName);
-  LClientLastStep := StrToInt64Def(Trim(ALastStepRaw), 0);
-
   if (AKind <> CKindGain) and (AKind <> CKindLose) and (AKind <> CKindModify) then
   begin
-    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-    Render(Format('<div class="notification is-danger">%s</div>',
-      [SInvalidKind]));
+    RenderError(HTTP_STATUS.BadRequest, SInvalidKind);
     Exit;
   end;
-
-  LItemId := StrToInt64Def(Trim(AItemIdRaw), 0);
-
-  // Relax the empty-name guard when an explicit item_id is supplied.
-  if (LName = '') and (LItemId <= 0) then
-  begin
-    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-    Render(Format('<div class="notification is-danger">%s</div>',
-      [SItemNameReq]));
-    Exit;
-  end;
-
-  // Quantity must parse as a non-negative integer. We accept 0 for
-  // 'modify' (clear an item) but the panel UI never submits 0 for gain/lose.
+  // 0 is only useful for 'modify' (remove the item).
   if not TryStrToInt(Trim(AQuantityRaw), LQuantity) or (LQuantity < 0) then
   begin
-    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-    Render(Format('<div class="notification is-danger">%s</div>',
-      [SInvalidQty]));
+    RenderError(HTTP_STATUS.BadRequest, SInvalidQty);
     Exit;
   end;
-
-  // Optimistic concurrency: another tab logged a step between render and
-  // submit. Reject with the same Bulma fragment shape as the stats panel.
-  if LClientLastStep <> LAdv.LastStepId then
-  begin
-    Context.Response.StatusCode := HTTP_STATUS.Conflict;
-    Render(Format('<div class="notification is-danger">%s</div>',
-      [L10n('flash_concurrency')]));
+  if not CheckStep(LAdv, ALastStepRaw) then
     Exit;
-  end;
-
-  // Inventory events are always attached to a step — no orphan history.
-  if LAdv.LastStepId = 0 then
-  begin
-    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-    Render(Format('<div class="notification is-danger">%s</div>',
-      [L10n('flash_no_current_step')]));
+  LItemId := ResolveItem(LAdv, StrToInt64Def(Trim(AItemIdRaw), 0), AItemName,
+    LName);
+  if LItemId = 0 then
     Exit;
-  end;
 
-  // Resolve the item identity: prefer an explicit item_id (panel / modal),
-  // otherwise find-or-create by name (add modal, legacy forms).
-  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
+  LEvents := TInventoryEventsRepo.Create(CMainConnection);
+  LItems := TInventoryItemsRepo.Create(CMainConnection);
+  LSteps := TStepsRepo.Create(CMainConnection);
   try
-    if LItemId <= 0 then
-      LItemId := LItemsRepo.FindOrCreate(LAdv.Id, LName)
-    else if Trim(AItemName) = '' then
+    if Trim(ADescription) <> '' then
+      LItems.SetDescription(LAdv.Id, LItemId, Trim(ADescription));
+    LEventId := LEvents.Insert(LAdv.LastStepId, LItemId, AKind, LName,
+      LQuantity, '');
+    LSteps.SetFlagItem(LAdv.LastStepId, True);
+  finally
+    LSteps.Free;
+    LItems.Free;
+    LEvents.Free;
+  end;
+
+  LTriggers := TJsonObject.Create;
+  try
+    LTriggers.O['timeline-changed'].Clear;
+    if Context.Request.ContentParam('keep_open') <> '' then
+      LTriggers.O['item-added'].S['text'] := Format('+ %d ', [LQuantity]) + LName
+    else
+      LTriggers.O['close-modal'].Clear;
+    if (AKind <> CKindGain) and (CurrentQuantity(LAdv.Id, LItemId) = 0) then
+      OfferUndo(LTriggers, LAdv.Id, LEventId,
+        StringReplace(L10n('inv_removed_fmt'), '%s', LName, []));
+    SendTriggers(LTriggers.ToJSON);
+  finally
+    LTriggers.Free;
+  end;
+  RenderInventoryPanel(LAdv);
+end;
+
+procedure TInventoryController.PostUse(AdvId, ItemId: Int64;
+  ALastStepRaw: string);
+var
+  LAdv: TAdventure;
+  LSvc: TInventoryActionService;
+  LResult: TItemUseResult;
+  LTriggers: TJsonObject;
+begin
+  RequireLogin;
+  if not TryLoadOwnedAdventure(AdvId, LAdv)
+    or not CheckStep(LAdv, ALastStepRaw) then
+    Exit;
+
+  LSvc := TInventoryActionService.Create(CMainConnection);
+  try
     try
-      LName := LItemsRepo.GetById(LAdv.Id, LItemId).Name;
+      LResult := LSvc.UseItem(LAdv.Id, ItemId);
     except
-      on EInventoryItemNotFound do
+      on EInventoryActionError do
       begin
-        Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-        Render(Format('<div class="notification is-danger">%s</div>', [SItemGone]));
+        RenderError(HTTP_STATUS.Conflict, L10n('inv_no_charges'));
         Exit;
       end;
     end;
-    // Apply an optional description supplied by the add modal.
-    if Trim(ADescription) <> '' then
-      LItemsRepo.SetDescription(LAdv.Id, LItemId, Trim(ADescription));
   finally
-    LItemsRepo.Free;
+    LSvc.Free;
   end;
 
-  LRepo := TInventoryEventsRepo.Create(CMainConnection);
+  LTriggers := TJsonObject.Create;
   try
-    LRepo.Insert(LAdv.LastStepId, LItemId, AKind, LName, LQuantity, ANote);
+    LTriggers.O['timeline-changed'].Clear;
+    if LResult.StatChanged then
+      LTriggers.O['stats-changed'].Clear;
+    OfferUndo(LTriggers, LAdv.Id, LResult.EventId,
+      StringReplace(L10n('chip_used'), '%s', LResult.ItemName, []));
+    SendTriggers(LTriggers.ToJSON);
   finally
-    LRepo.Free;
+    LTriggers.Free;
   end;
+  RenderInventoryPanel(LAdv);
+end;
 
-  // Flip flag_item so the timeline icon for this step shows an item change.
-  // Idempotent: already-set rows just write 1 again.
-  LStepsRepo := TStepsRepo.Create(CMainConnection);
+procedure TInventoryController.PostRevert(AdvId, EventId: Int64);
+var
+  LAdv: TAdventure;
+  LSvc: TInventoryActionService;
+begin
+  RequireLogin;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then
+    Exit;
+  LSvc := TInventoryActionService.Create(CMainConnection);
   try
-    LStepsRepo.SetFlagItem(LAdv.LastStepId, True);
+    try
+      LSvc.RevertEvent(LAdv.Id, EventId);
+    except
+      on EInventoryActionError do
+      begin
+        RenderError(HTTP_STATUS.Conflict, L10n('inv_not_revertible'));
+        Exit;
+      end;
+    end;
   finally
-    LStepsRepo.Free;
+    LSvc.Free;
   end;
-
-  Context.Response.SetCustomHeader('HX-Trigger', CTriggerCloseAndGraph);
+  SendTriggers('{"timeline-changed":{},"stats-changed":{}}');
   RenderInventoryPanel(LAdv);
 end;
 
 procedure TInventoryController.PostPreview(AdvId: Int64;
-  AItemIdRaw, AItemName, AOriginalRaw, AWorkingRaw, ADeltaRaw: string);
+  AItemIdRaw, AOriginalRaw, AWorkingRaw, ADeltaRaw: string);
 var
   LAdv: TAdventure;
-  LWorking, LDelta, LOriginal, LNewWorking: Integer;
+  LOriginal, LWorking: Integer;
 begin
   RequireLogin;
   if not TryLoadOwnedAdventure(AdvId, LAdv) then
     Exit;
 
-  LWorking    := StrToIntDef(Trim(AWorkingRaw), 0);
-  LDelta      := StrToIntDef(Trim(ADeltaRaw), 0);
-  LOriginal   := StrToIntDef(Trim(AOriginalRaw), 0);
-  LNewWorking := LWorking + LDelta;
-  if LNewWorking < 0 then
-    LNewWorking := 0;
+  LOriginal := StrToIntDef(Trim(AOriginalRaw), 0);
+  LWorking := StrToIntDef(Trim(AWorkingRaw), 0) +
+    StrToIntDef(Trim(ADeltaRaw), 0);
+  if LWorking < 0 then
+    LWorking := 0;
 
-  ViewData['item_id']       := Trim(AItemIdRaw);
-  ViewData['item_name']     := AItemName;
-  ViewData['working']       := IntToStr(LNewWorking);
+  ViewData['item_id']       := IntToStr(StrToInt64Def(Trim(AItemIdRaw), 0));
+  ViewData['working']       := IntToStr(LWorking);
   ViewData['original']      := IntToStr(LOriginal);
-  ViewData['delta_display'] := FormatDelta(LNewWorking - LOriginal);
-  ViewData['commit_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
-  ViewData['preview_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/preview';
+  ViewData['delta_display'] := FormatDelta(LWorking - LOriginal);
+  ViewData['commit_url']    := InventoryUrl(LAdv.Id);
+  ViewData['preview_url']   := InventoryUrl(LAdv.Id) + '/preview';
   ViewData['last_step_id']  := IntToStr(LAdv.LastStepId);
-
   Render(RenderView('partials/_item_qty'));
 end;
 
 procedure TInventoryController.GetItemModal(AdvId, ItemId: Int64);
 var
   LAdv: TAdventure;
-  LItemsRepo: TInventoryItemsRepo;
-  LStateSvc: TAdventureStateService;
+  LItems: TInventoryItemsRepo;
   LRow: TInventoryItemRow;
-  LItems: TList<TInventoryItem>;
-  LItem: TInventoryItem;
-  LQty: Integer;
+  LQuantity: string;
 begin
   RequireLogin;
-  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then
+    Exit;
 
-  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
+  LItems := TInventoryItemsRepo.Create(CMainConnection);
   try
     try
-      LRow := LItemsRepo.GetById(LAdv.Id, ItemId);
+      LRow := LItems.GetById(LAdv.Id, ItemId);
     except
       on EInventoryItemNotFound do
       begin
-        Context.Response.StatusCode := HTTP_STATUS.NotFound;
-        Render(SItemGone);
-        Exit;   // outer finally still frees LItemsRepo
+        RenderError(HTTP_STATUS.NotFound, SItemGone);
+        Exit;
       end;
     end;
   finally
-    LItemsRepo.Free;
+    LItems.Free;
   end;
 
-  LQty := 0;
-  LStateSvc := TAdventureStateService.Create(CMainConnection);
-  try
-    LItems := LStateSvc.GetCurrentInventory(LAdv.Id);
-    try
-      for LItem in LItems do
-        if LItem.Id = ItemId then LQty := LItem.Quantity;
-    finally
-      LItems.Free;
-    end;
-  finally
-    LStateSvc.Free;
-  end;
-
-  ViewData['label']         := LRow.Name;
+  LQuantity := IntToStr(CurrentQuantity(LAdv.Id, ItemId));
   ViewData['item_id']       := IntToStr(ItemId);
   ViewData['item_name']     := LRow.Name;
   ViewData['description']   := LRow.Description;
-  ViewData['working']       := IntToStr(LQty);
-  ViewData['original']      := IntToStr(LQty);
-  ViewData['delta_display'] := #$00B1 + '0';
-  ViewData['preview_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/preview';
-  ViewData['commit_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
-  ViewData['rename_url']    := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/items/' + IntToStr(ItemId) + '/rename';
-  ViewData['descr_url']     := '/adventures/' + IntToStr(LAdv.Id) + '/inventory/items/' + IntToStr(ItemId) + '/description';
+  ViewData['categories']    := BuildCategoryOptions(LRow.Meta.Category, L10n);
+  ViewData['charges']       := IntToStr(LRow.Meta.Charges);
+  ViewData['effects']       := BuildEffectOptions(LAdv.BookId,
+    LRow.Meta.EffectStat, ViewData['current_lang'].AsString,
+    TAppConfig.DefaultLanguage);
+  ViewData['effect_bonus']  := IntToStr(LRow.Meta.EffectBonus);
+  ViewData['working']       := LQuantity;
+  ViewData['original']      := LQuantity;
+  ViewData['delta_display'] := FormatDelta(0);
+  ViewData['preview_url']   := InventoryUrl(LAdv.Id) + '/preview';
+  ViewData['commit_url']    := InventoryUrl(LAdv.Id);
+  ViewData['details_url']   := InventoryUrl(LAdv.Id) + '/items/' +
+    IntToStr(ItemId) + '/details';
   ViewData['last_step_id']  := IntToStr(LAdv.LastStepId);
-
   Render(RenderView('partials/_item_modal'));
 end;
 
 procedure TInventoryController.GetAddModal(AdvId: Int64);
 var
   LAdv: TAdventure;
+  LTemplates: TJsonArray;
 begin
   RequireLogin;
-  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
-  ViewData['commit_url']   := '/adventures/' + IntToStr(LAdv.Id) + '/inventory';
-  ViewData['last_step_id'] := IntToStr(LAdv.LastStepId);
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then
+    Exit;
+  LTemplates := BuildTemplateGroups(LAdv.BookId, False,
+    ViewData['current_lang'].AsString, L10n);
+  ViewData['templates']     := LTemplates;
+  ViewData['has_templates'] := LTemplates.Count > 0;
+  ViewData['categories']    := BuildCategoryOptions(CATEGORY_OTHER, L10n);
+  ViewData['charges']       := '0';
+  ViewData['effects']       := BuildEffectOptions(LAdv.BookId, '',
+    ViewData['current_lang'].AsString, TAppConfig.DefaultLanguage);
+  ViewData['effect_bonus']  := '0';
+  ViewData['commit_url']    := InventoryUrl(LAdv.Id);
+  ViewData['last_step_id']  := IntToStr(LAdv.LastStepId);
   Render(RenderView('partials/_add_item_modal'));
 end;
 
-procedure TInventoryController.PostRename(AdvId, ItemId: Int64; AName: string);
+procedure TInventoryController.PostDetails(AdvId, ItemId: Int64;
+  AName, ADescription: string);
 var
   LAdv: TAdventure;
-  LItemsRepo: TInventoryItemsRepo;
+  LItems: TInventoryItemsRepo;
 begin
   RequireLogin;
-  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then
+    Exit;
   AName := Trim(AName);
   if AName = '' then
   begin
-    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-    Render(Format('<div class="notification is-danger">%s</div>', [SItemNameReq]));
+    RenderError(HTTP_STATUS.BadRequest, SItemNameReq);
     Exit;
   end;
-  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
+  LItems := TInventoryItemsRepo.Create(CMainConnection);
   try
     try
-      LItemsRepo.Rename(LAdv.Id, ItemId, AName);
+      LItems.GetById(LAdv.Id, ItemId);
+      LItems.Rename(LAdv.Id, ItemId, AName);
+      LItems.SetDescription(LAdv.Id, ItemId, Trim(ADescription));
+      LItems.SetMeta(LAdv.Id, ItemId, MetaFromForm);
     except
+      on EInventoryItemNotFound do
+      begin
+        RenderError(HTTP_STATUS.NotFound, SItemGone);
+        Exit;
+      end;
       on EItemNameTaken do
       begin
-        Context.Response.StatusCode := HTTP_STATUS.Conflict;
-        Render(Format('<div class="notification is-danger">%s</div>',
-          [L10n('err_item_name_taken')]));
+        RenderError(HTTP_STATUS.Conflict, L10n('err_item_name_taken'));
         Exit;
       end;
     end;
   finally
-    LItemsRepo.Free;
+    LItems.Free;
   end;
-  Context.Response.SetCustomHeader('HX-Trigger', CTriggerCloseOnly);
-  RenderInventoryPanel(LAdv);
-end;
-
-procedure TInventoryController.PostDescription(AdvId, ItemId: Int64;
-  ADescription: string);
-var
-  LAdv: TAdventure;
-  LItemsRepo: TInventoryItemsRepo;
-begin
-  RequireLogin;
-  if not TryLoadOwnedAdventure(AdvId, LAdv) then Exit;
-  LItemsRepo := TInventoryItemsRepo.Create(CMainConnection);
-  try
-    try
-      LItemsRepo.GetById(LAdv.Id, ItemId);
-    except
-      on EInventoryItemNotFound do
-      begin
-        Context.Response.StatusCode := HTTP_STATUS.NotFound;
-        Render(SItemGone);
-        Exit;   // outer finally still frees LItemsRepo exactly once
-      end;
-    end;
-    LItemsRepo.SetDescription(LAdv.Id, ItemId, Trim(ADescription));
-  finally
-    LItemsRepo.Free;
-  end;
-  Context.Response.SetCustomHeader('HX-Trigger', CTriggerCloseOnly);
+  SendTriggers('{"close-modal":{},"timeline-changed":{}}');
   RenderInventoryPanel(LAdv);
 end;
 

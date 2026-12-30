@@ -41,9 +41,10 @@ type
   TDiceController = class(TBaseController)
   public
     /// <summary>
-    ///   Rolls the submitted dice expression ('2d6' or '1d6'), persists the
-    ///   result against the adventure (attached to the current step if any),
-    ///   and returns the refreshed _dice_panel.html fragment.
+    ///   Rolls one of the book's dice, persists the result against the
+    ///   adventure (attached to the current step if any), and returns the
+    ///   refreshed _dice_panel.html fragment. The combat dialog (compact=1)
+    ///   may always roll 1d6 and 2d6 because the combat rules need them.
     /// </summary>
     [MVCPath('')]
     [MVCHTTPMethod([httpPOST])]
@@ -57,42 +58,43 @@ type
 implementation
 
 uses
-  System.SysUtils,
+  System.SysUtils, System.Math,
   JsonDataObjects,
   Models.AdventureU, Models.DiceRollU,
-  Repositories.AdventuresU, Repositories.DiceRollsU;
+  Repositories.BooksU, Repositories.DiceRollsU,
+  Services.DiceU,
+  Controllers.PlayViewU;
 
 const
   CMainConnection = 'FFMain';
-  CExpr2d6 = '2d6';
-  CExpr1d6 = '1d6';
   CHistoryLimit = 3;
 
 resourcestring
-  SAdventureGone = 'Adventure not found.';
-  SInvalidExpr   = 'Unsupported dice expression.';
+  SInvalidExpr = 'Unsupported dice expression.';
 
-/// <summary>
-///   Rolls the given expression. Supports the two whitelisted forms only.
-///   Caller must validate the expression before invoking.
-/// </summary>
-function RollExpression(const AExpression: string): Integer;
+/// <summary>Looks for an expression in the dice of a book.</summary>
+function FindDice(ABookId: Int64; ACombat: Boolean; const AExpression: string;
+  out ASpec: TDiceSpec): Boolean;
 var
-  LCount, LFaces, I: Integer;
+  LBooks: TBooksRepo;
+  LDice: string;
+  LAllowed: TDiceSpec;
 begin
-  if AExpression = CExpr1d6 then
+  LDice := '';
+  if not ACombat then
   begin
-    LCount := 1;
-    LFaces := 6;
-  end
-  else // CExpr2d6
-  begin
-    LCount := 2;
-    LFaces := 6;
+    LBooks := TBooksRepo.Create(CMainConnection);
+    try
+      LDice := LBooks.GetDice(ABookId);
+    finally
+      LBooks.Free;
+    end;
   end;
-  Result := 0;
-  for I := 1 to LCount do
-    Result := Result + Random(LFaces) + 1;
+  Result := False;
+  if TDiceSpec.TryParse(AExpression, ASpec) then
+    for LAllowed in TDiceSpec.ForBook(LDice) do
+      if LAllowed.Expression = ASpec.Expression then
+        Exit(True);
 end;
 
 { TDiceController }
@@ -100,83 +102,58 @@ end;
 procedure TDiceController.Roll(AdvId: Int64; AExpression: string;
   ACompact: string);
 var
-  LAdvRepo: TAdventuresRepo;
   LDiceRepo: TDiceRollsRepo;
   LAdv: TAdventure;
-  LResult: Integer;
+  LSpec: TDiceSpec;
+  LFaces: TArray<Integer>;
+  LFace, LResult: Integer;
   LRecent: TArray<TDiceRoll>;
   LRoll: TDiceRoll;
-  LLastRoll: TJsonObject;
+  LLastRoll, LObj: TJsonObject;
   LRecentArr: TJsonArray;
-  LObj, LAdvObj: TJsonObject;
 begin
   RequireLogin;
-
-  AExpression := Trim(LowerCase(AExpression));
-  if (AExpression <> CExpr2d6) and (AExpression <> CExpr1d6) then
+  if not TryLoadOwnedAdventure(AdvId, LAdv) then
+    Exit;
+  if not FindDice(LAdv.BookId, Trim(ACompact) <> '', AExpression, LSpec) then
   begin
-    Context.Response.StatusCode := HTTP_STATUS.BadRequest;
-    Render(Format('<div class="notification is-danger">%s</div>',
-      [SInvalidExpr]));
+    RenderError(HTTP_STATUS.BadRequest, SInvalidExpr);
     Exit;
   end;
 
-  LAdvRepo := TAdventuresRepo.Create(CMainConnection);
-  try
-    if not LAdvRepo.TryGetById(AdvId, LAdv) then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-    if LAdv.UserId <> CurrentUserId then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-  finally
-    LAdvRepo.Free;
-  end;
-
-  LResult := RollExpression(AExpression);
-
+  LFaces := LSpec.Roll;
+  LResult := SumInt(LFaces);
   LDiceRepo := TDiceRollsRepo.Create(CMainConnection);
   try
-    // LastStepId is 0 when no step has been logged yet — repo writes NULL.
-    LDiceRepo.Insert(LAdv.Id, LAdv.LastStepId, AExpression, LResult);
+    // LastStepId is 0 when no step has been logged yet; the repo writes NULL.
+    LDiceRepo.Insert(LAdv.Id, LAdv.LastStepId, LSpec.Expression, LResult);
     LRecent := LDiceRepo.LastN(LAdv.Id, CHistoryLimit);
   finally
     LDiceRepo.Free;
   end;
 
-  // last_roll is just the freshly committed roll — surfaced separately so the
-  // template can highlight it without depending on list order.
   LLastRoll := TJsonObject.Create;
-  LLastRoll.S['expression'] := AExpression;
+  LLastRoll.S['expression'] := DiceLabel(LSpec.Expression, L10n);
   LLastRoll.I['result']     := LResult;
+  // Single values for the animated dice of the combat dialog.
+  for LFace in LFaces do
+    LLastRoll.A['faces'].AddObject.I['value'] := LFace;
 
   LRecentArr := TJsonArray.Create;
   for LRoll in LRecent do
   begin
     LObj := LRecentArr.AddObject;
-    LObj.S['expression'] := LRoll.Expression;
+    LObj.S['expression'] := DiceLabel(LRoll.Expression, L10n);
     LObj.I['result']     := LRoll.Rolled;
   end;
 
-  LAdvObj := TJsonObject.Create;
-  LAdvObj.L['id']           := LAdv.Id;
-  LAdvObj.S['title']        := LAdv.Title;
-  LAdvObj.S['status']       := LAdv.Status;
-  LAdvObj.L['book_id']      := LAdv.BookId;
-  LAdvObj.L['last_step_id'] := LAdv.LastStepId;
-
-  ViewData['adventure']    := LAdvObj;
+  ViewData['adventure']    := BuildAdventureJson(LAdv);
+  ViewData['dice']         := BuildDiceJson(LAdv.BookId, L10n);
   ViewData['last_roll']    := LLastRoll;
   ViewData['recent_rolls'] := LRecentArr;
 
-  // The combat modal rolls with compact=1 and swaps a small inline fragment
-  // into #combat-dice; the sidebar dice panel uses the default full render.
+  // The combat modal swaps a small inline fragment into #combat-dice; the
+  // sidebar dice panel uses the default full render.
   if Trim(ACompact) <> '' then
     Render(RenderView('partials/_dice_roll_inline'))
   else

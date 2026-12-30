@@ -50,7 +50,8 @@ unit Services.YamlReaderU;
 interface
 
 uses
-  System.SysUtils, System.Generics.Collections;
+  System.SysUtils, System.Generics.Collections,
+  Models.ItemTemplateU;
 
 type
   /// <summary>
@@ -71,6 +72,17 @@ type
   TYamlStartingItem = record
     Slug: string;
     Quantity: Integer;
+    /// <summary>Item category; 'gear' when absent.</summary>
+    Category: string;
+    Titles: TDictionary<string, string>;
+  end;
+
+  /// <summary>
+  ///   Parsed item template. <c>Titles</c> is owned by the caller and MUST be
+  ///   freed once consumed.
+  /// </summary>
+  TYamlItemTemplate = record
+    Template: TItemTemplate;
     Titles: TDictionary<string, string>;
   end;
 
@@ -96,6 +108,9 @@ type
     Stats: TArray<TYamlStat>;
     StartingInventory: TArray<TYamlStartingItem>;
     Spells: TArray<TYamlSpell>;
+    ItemTemplates: TArray<TYamlItemTemplate>;
+    /// <summary>Validated dice list; empty when absent.</summary>
+    Dice: string;
   end;
 
   /// <summary>Raised on any deviation from the accepted YAML subset.</summary>
@@ -117,7 +132,8 @@ type
 implementation
 
 uses
-  System.Classes, System.IOUtils, System.StrUtils;
+  System.Classes, System.IOUtils, System.StrUtils,
+  Services.DiceU;
 
 type
   TYamlLine = record
@@ -140,6 +156,9 @@ resourcestring
   RS_ERR_STARTING_ITEM_ITEM = 'expected starting_inventory list item starting with "- { ... }"';
   RS_ERR_SPELL_ITEM         = 'expected spells list item starting with "- { ... }"';
   RS_ERR_UNKNOWN_INV_FIELD  = 'unknown field "%s" in starting_inventory mapping';
+  RS_ERR_TEMPLATE_ITEM      = 'expected item_templates list item starting with "- { ... }"';
+  RS_ERR_UNKNOWN_TPL_FIELD  = 'unknown field "%s" in item_templates mapping';
+  RS_ERR_BAD_VALUE          = 'invalid value "%s" for "%s"';
   RS_ERR_UNKNOWN_SPELL_FIELD = 'unknown field "%s" in spells mapping';
 
 procedure RaiseAt(ALineNo: Integer; const ADetail: string);
@@ -352,6 +371,7 @@ begin
   LBody := Trim(Copy(LBody, 2, Length(LBody) - 2));
   Result.Slug := '';
   Result.Quantity := 0;
+  Result.Category := CATEGORY_GEAR;
   Result.Titles := TDictionary<string, string>.Create;
   try
     for LP in SplitTopLevelCommas(LBody, ALineNo) do
@@ -360,6 +380,12 @@ begin
       SplitKV(LP, ALineNo, LK, LV);
       if LK = 'slug' then Result.Slug := LV
       else if LK = 'quantity' then Result.Quantity := StrToIntDef(LV, 0)
+      else if LK = 'category' then
+      begin
+        if not IsItemCategory(LV) then
+          RaiseAt(ALineNo, Format(RS_ERR_BAD_VALUE, [LV, LK]));
+        Result.Category := LV;
+      end
       else if LK = 'titles' then
       begin
         if (LV = '') or (LV[1] <> '{') or (LV[Length(LV)] <> '}') then
@@ -369,6 +395,60 @@ begin
       end
       else
         RaiseAt(ALineNo, Format(RS_ERR_UNKNOWN_INV_FIELD, [LK]));
+    end;
+  except
+    Result.Titles.Free;
+    raise;
+  end;
+end;
+
+function ParseTemplateInline(const ALine: string;
+  ALineNo: Integer): TYamlItemTemplate;
+var
+  LBody, LP, LK, LV: string;
+
+  function IntValue: Integer;
+  begin
+    if not TryStrToInt(LV, Result) then
+      RaiseAt(ALineNo, Format(RS_ERR_BAD_VALUE, [LV, LK]));
+  end;
+
+begin
+  LBody := Trim(Copy(ALine, 3, MaxInt));
+  if (LBody = '') or (LBody[1] <> '{') or (LBody[Length(LBody)] <> '}') then
+    RaiseAt(ALineNo, RS_ERR_INLINE_BRACES);
+  LBody := Trim(Copy(LBody, 2, Length(LBody) - 2));
+  Result.Template := Default(TItemTemplate);
+  Result.Template.Meta.Category := CATEGORY_OTHER;
+  Result.Titles := TDictionary<string, string>.Create;
+  try
+    for LP in SplitTopLevelCommas(LBody, ALineNo) do
+    begin
+      if LP = '' then Continue;
+      SplitKV(LP, ALineNo, LK, LV);
+      if LK = 'slug' then Result.Template.Slug := LV
+      else if LK = 'group' then Result.Template.GroupKey := LV
+      else if LK = 'charges' then Result.Template.Meta.Charges := IntValue
+      else if LK = 'effect_stat' then Result.Template.Meta.EffectStat := LV
+      else if LK = 'effect_bonus' then
+        Result.Template.Meta.EffectBonus := IntValue
+      else if LK = 'start_choice' then
+        Result.Template.StartChoice := SameText(LV, 'true')
+      else if LK = 'category' then
+      begin
+        if not IsItemCategory(LV) then
+          RaiseAt(ALineNo, Format(RS_ERR_BAD_VALUE, [LV, LK]));
+        Result.Template.Meta.Category := LV;
+      end
+      else if LK = 'titles' then
+      begin
+        if (LV = '') or (LV[1] <> '{') or (LV[Length(LV)] <> '}') then
+          RaiseAt(ALineNo, RS_ERR_INLINE_BRACES);
+        ParseFlatInlineInto(Trim(Copy(LV, 2, Length(LV) - 2)), ALineNo,
+          Result.Titles);
+      end
+      else
+        RaiseAt(ALineNo, Format(RS_ERR_UNKNOWN_TPL_FIELD, [LK]));
     end;
   except
     Result.Titles.Free;
@@ -421,15 +501,20 @@ var
   LStatList: TList<TYamlStat>;
   LInvList: TList<TYamlStartingItem>;
   LSpellList: TList<TYamlSpell>;
+  LTemplateList: TList<TYamlItemTemplate>;
+  LDice: TArray<TDiceSpec>;
 begin
   Result.Slug := '';
   Result.Author := '';
   Result.Titles := TDictionary<string, string>.Create;
   Result.StartingInventory := nil;
   Result.Spells := nil;
+  Result.ItemTemplates := nil;
+  Result.Dice := '';
   LStatList := TList<TYamlStat>.Create;
   LInvList := TList<TYamlStartingItem>.Create;
   LSpellList := TList<TYamlSpell>.Create;
+  LTemplateList := TList<TYamlItemTemplate>.Create;
   try
     // First line: '- key: value' at indent 0
     LLine := ALines[AIdx];
@@ -449,6 +534,25 @@ begin
       Inc(AIdx);
       if LKey = 'slug' then Result.Slug := LValue
       else if LKey = 'author' then Result.Author := LValue
+      else if LKey = 'dice' then
+      begin
+        if not TDiceSpec.TryParseList(LValue, LDice) then
+          RaiseAt(LLine.LineNo, Format(RS_ERR_BAD_VALUE, [LValue, LKey]));
+        Result.Dice := LValue;
+      end
+      else if LKey = 'item_templates' then
+      begin
+        if LValue <> '' then
+          RaiseAt(LLine.LineNo, RS_ERR_BAD_KV);
+        while (AIdx <= High(ALines)) and (ALines[AIdx].Indent = 4) do
+        begin
+          if not StartsText('- ', ALines[AIdx].Content) then
+            RaiseAt(ALines[AIdx].LineNo, RS_ERR_TEMPLATE_ITEM);
+          LTemplateList.Add(ParseTemplateInline(
+            ALines[AIdx].Content, ALines[AIdx].LineNo));
+          Inc(AIdx);
+        end;
+      end
       else if LKey = 'titles' then
       begin
         if LValue <> '' then
@@ -508,10 +612,12 @@ begin
     Result.Stats := LStatList.ToArray;
     Result.StartingInventory := LInvList.ToArray;
     Result.Spells := LSpellList.ToArray;
+    Result.ItemTemplates := LTemplateList.ToArray;
   finally
     LStatList.Free;
     LInvList.Free;
     LSpellList.Free;
+    LTemplateList.Free;
   end;
 end;
 

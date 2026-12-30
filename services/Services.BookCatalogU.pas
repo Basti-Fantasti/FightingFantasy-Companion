@@ -60,9 +60,38 @@ implementation
 uses
   System.SysUtils, System.IOUtils, System.Generics.Collections,
   Models.BookU, Models.StatDefU,
-  Models.SpellDefU, Models.StartingItemU,
+  Models.SpellDefU, Models.StartingItemU, Models.ItemTemplateU,
   Repositories.BooksU, Repositories.SpellDefsU,
-  Repositories.BookStartingItemsU, Services.YamlReaderU;
+  Repositories.BookStartingItemsU, Repositories.ItemTemplatesU,
+  Services.YamlReaderU;
+
+/// <summary>Upserts the item templates of one book.</summary>
+procedure LoadItemTemplates(const AConn: string; ABookId: Int64;
+  const ATemplates: TArray<TYamlItemTemplate>);
+var
+  LRepo: TItemTemplatesRepo;
+  LTitles: TArray<TItemTemplateTitle>;
+  LTitle: TItemTemplateTitle;
+  LPair: TPair<string, string>;
+  I: Integer;
+begin
+  LRepo := TItemTemplatesRepo.Create(AConn);
+  try
+    for I := 0 to High(ATemplates) do
+    begin
+      LTitles := nil;
+      for LPair in ATemplates[I].Titles do
+      begin
+        LTitle.Lang := LPair.Key;
+        LTitle.DisplayName := LPair.Value;
+        LTitles := LTitles + [LTitle];
+      end;
+      LRepo.Upsert(ABookId, I, ATemplates[I].Template, LTitles);
+    end;
+  finally
+    LRepo.Free;
+  end;
+end;
 
 constructor TBookCatalogService.Create(const AConnectionName: string);
 begin
@@ -80,6 +109,7 @@ var
   LSpellRepo: TSpellDefsRepo;
   LInv: TYamlStartingItem;
   LSp: TYamlSpell;
+  LTemplate: TYamlItemTemplate;
   LBookId, LStatDefId, LItemId, LSpellDefId: Int64;
   LTitlesPair: TPair<string, string>;
   LOrd, I, LQty: Integer;
@@ -109,6 +139,8 @@ begin
           Inc(I);
         end;
         LBookRepo.SetBookTitles(LBookId, LBookTitles);
+        LBookRepo.SetDice(LBookId, LBook.Dice);
+        LoadItemTemplates(FConn, LBookId, LBook.ItemTemplates);
 
         LOrd := 0;
         for LStat in LBook.Stats do
@@ -136,7 +168,8 @@ begin
           begin
             LQty := LInv.Quantity;
             if LQty <= 0 then LQty := 1;
-            LItemId := LItemRepo.Upsert(LBookId, LInv.Slug, LOrd, LQty);
+            LItemId := LItemRepo.Upsert(LBookId, LInv.Slug, LOrd, LQty,
+              LInv.Category);
             SetLength(LItemTitles, LInv.Titles.Count);
             I := 0;
             for LTitlesPair in LInv.Titles do
@@ -197,6 +230,8 @@ begin
         LStat.Titles.Free;
       for LInv in LBook.StartingInventory do
         LInv.Titles.Free;
+      for LTemplate in LBook.ItemTemplates do
+        LTemplate.Titles.Free;
       for LSp in LBook.Spells do
       begin
         LSp.Names.Free;

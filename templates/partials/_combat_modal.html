@@ -1,52 +1,81 @@
 <div class="modal is-active">
-  <div class="modal-background" onclick="document.dispatchEvent(new CustomEvent('close-modal'))"></div>
+  {{# No close on background click: a stray tap must not discard a running fight. }}
+  <div class="modal-background"></div>
   <div class="modal-card">
-    <form id="combat-form" hx-post="{{:commit_url}}" hx-target="#modal-host" hx-swap="innerHTML">
+    <form id="combat-form" class="ff-combat" hx-post="{{:commit_url}}" hx-target="#modal-host" hx-swap="innerHTML">
       <header class="modal-card-head"><p class="modal-card-title">{{:l10n.combat_modal_title}}</p></header>
       <section class="modal-card-body">
-        <div class="field">
-          <label class="label">{{:l10n.combat_enemy_name}}</label>
-          <input class="input" name="enemy_name" value="{{:enemy_name}}" required>
-        </div>
-        <div class="field is-grouped">
-          <div class="control is-expanded">
-            <label class="label">{{:enemy_skill_label}}</label>
-            <input class="input ff-numeric" type="number" inputmode="numeric" name="enemy_skill" value="{{:enemy_skill}}">
-          </div>
-          <div class="control is-expanded">
-            <label class="label">{{:enemy_stamina_label}}</label>
-            <input class="input ff-numeric" type="number" inputmode="numeric" min="1" name="enemy_stamina_start" value="{{:enemy_stamina_start}}" required>
-          </div>
-        </div>
-        <input type="hidden" name="working" value="{{:working}}">
         <input type="hidden" name="last_step_id" value="{{:last_step_id}}">
-        <p class="has-text-centered mt-2">{{:l10n.combat_remaining}}:
-          <span class="ff-dice-result ff-numeric">{{:remaining_display}}</span>
-          {{if defeated}}<span class="tag is-success ml-2">{{:l10n.combat_defeated}}</span>{{endif}}
-        </p>
-        <div class="buttons is-centered">
-          <button type="button" class="button is-touch ff-numeric"
-                  hx-post="{{:preview_url}}" hx-target="#modal-host" hx-swap="innerHTML"
-                  hx-include="#combat-form"
-                  hx-vals='{"delta":"-1"}'>&minus;1</button>
-          <button type="button" class="button is-touch ff-numeric"
-                  hx-post="{{:preview_url}}" hx-target="#modal-host" hx-swap="innerHTML"
-                  hx-include="#combat-form"
-                  hx-vals='{"delta":"-2"}'>&minus;2</button>
-          <button type="button" class="button is-light is-touch"
-                  hx-post="{{:preview_url}}" hx-target="#modal-host" hx-swap="innerHTML"
-                  hx-include="#combat-form"
-                  hx-vals='{"reset":"1"}'>{{:l10n.combat_reset}}</button>
+        <div class="field ff-combat-name">
+          <label class="label" for="combat-enemy-name">{{:l10n.combat_enemy_name}}</label>
+          <input class="input" id="combat-enemy-name" name="enemy_name" autocomplete="off" required>
         </div>
-        <div class="buttons is-centered">
-          <button type="button" class="button is-small"
+
+        <div class="ff-combat-sides">
+          <section>
+            <h4 class="ff-section-head">{{:l10n.combat_you}}</h4>
+            {{if own.has_skill}}
+            <p class="ff-combat-line"><span>{{:own.skill.label}}</span> <b class="ff-numeric">{{:own.skill.value}}</b></p>
+            {{endif}}
+            {{if own.has_stamina}}
+            <div data-ff-counter data-base="{{:own.stamina.value}}">
+              <input type="hidden" name="own_stamina" value="0">
+              <p class="ff-combat-line"><span>{{:own.stamina.label}}</span></p>
+              <p class="ff-combat-value ff-numeric" data-ff-value aria-live="polite">{{:own.stamina.value}}</p>
+              <p class="ff-stat-start ff-numeric">{{:l10n.combat_at_start}} {{:own.stamina.value}}</p>
+              <div class="ff-combat-buttons">
+                <button type="button" class="button ff-numeric" data-ff-count="-1" aria-label="{{:own.stamina.label}} &minus;1">&minus;1</button>
+                <button type="button" class="button ff-numeric" data-ff-count="-2" aria-label="{{:own.stamina.label}} &minus;2">&minus;2</button>
+                <button type="button" class="button ff-numeric" data-ff-count="1" aria-label="{{:own.stamina.label}} +1">+1</button>
+              </div>
+              <span class="tag is-danger" data-ff-zero hidden>{{:l10n.combat_own_defeated}}</span>
+            </div>
+            {{endif}}
+          </section>
+
+          <section>
+            <h4 class="ff-section-head">{{:l10n.combat_enemy}}</h4>
+            <label class="ff-combat-line"><span>{{:skill_label}}</span>
+              <input class="input ff-numeric" type="number" inputmode="numeric" name="enemy_skill"></label>
+            <div data-ff-counter data-base-field="enemy_stamina_start">
+              <input type="hidden" name="enemy_delta" value="0">
+              <label class="ff-combat-line"><span>{{:stamina_label}}</span>
+                <input class="input ff-numeric" type="number" inputmode="numeric" min="1" name="enemy_stamina_start" required></label>
+              <p class="ff-combat-value ff-numeric" data-ff-value aria-live="polite">&mdash;</p>
+              <p class="ff-stat-start">{{:l10n.combat_remaining}}</p>
+              <div class="ff-combat-buttons">
+                <button type="button" class="button ff-numeric" data-ff-count="-1" aria-label="{{:l10n.combat_enemy}} {{:stamina_label}} &minus;1">&minus;1</button>
+                <button type="button" class="button ff-numeric" data-ff-count="-2" aria-label="{{:l10n.combat_enemy}} {{:stamina_label}} &minus;2">&minus;2</button>
+                <button type="button" class="button ff-numeric" data-ff-count="1" aria-label="{{:l10n.combat_enemy}} {{:stamina_label}} +1">+1</button>
+              </div>
+              <span class="tag is-success" data-ff-zero hidden>{{:l10n.combat_defeated}}</span>
+            </div>
+          </section>
+        </div>
+
+        <div class="ff-combat-extra">
+        {{if own.has_luck}}
+        <div class="ff-combat-luck" data-ff-counter data-base="{{:own.luck.value}}">
+          <input type="hidden" name="own_luck" value="0">
+          <span>{{:own.luck.label}}</span>
+          <b class="ff-numeric" data-ff-value aria-live="polite">{{:own.luck.value}}</b>
+          <button type="button" class="button ff-numeric" data-ff-count="-1" aria-label="{{:own.luck.label}} &minus;1">&minus;1</button>
+          <button type="button" class="button ff-numeric" data-ff-count="1" aria-label="{{:own.luck.label}} +1">+1</button>
+        </div>
+        {{endif}}
+
+        <div class="ff-combat-dice">
+        <div class="ff-combat-buttons">
+          <button type="button" class="button"
                   hx-post="{{:roll_url}}" hx-target="#combat-dice" hx-swap="outerHTML"
                   hx-vals='{"expression":"2d6","compact":"1"}'>{{:l10n.combat_dice_2d6}}</button>
-          <button type="button" class="button is-small"
+          <button type="button" class="button"
                   hx-post="{{:roll_url}}" hx-target="#combat-dice" hx-swap="outerHTML"
                   hx-vals='{"expression":"1d6","compact":"1"}'>{{:l10n.combat_dice_1d6}}</button>
         </div>
         <div id="combat-dice" class="has-text-centered"></div>
+        </div>
+        </div>
       </section>
       <footer class="modal-card-foot">
         <button type="button" class="button is-light" onclick="document.dispatchEvent(new CustomEvent('close-modal'))">{{:l10n.btn_cancel}}</button>

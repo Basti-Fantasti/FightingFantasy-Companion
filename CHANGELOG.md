@@ -5,6 +5,36 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-30
+
+### Added
+- Two new books in the catalog: *The Forest of Doom* and *Scorpion Swamp*.
+- Potions with charges. In *Deathtrap Dungeon* and *The Forest of Doom* you choose one of three potions when you create the adventure. Drinking it uses up a charge and restores the matching stat to its initial value. The Potion of Fortune restores Luck to the initial value plus one.
+- The twelve spell gems of *Scorpion Swamp*, grouped by neutral, good and evil. You can carry any number of each.
+- Inventory groups for equipment, potions, spell gems, provisions, treasure and other items. Groups can be collapsed. A search field appears from ten items on.
+- "+" and "-" buttons on each inventory row, and a "Benutzen" button for potions and gems. An item that reaches zero leaves the list, and a message offers to undo the change.
+- Your own items can have a category, charges and a stat effect.
+- The add dialog can stay open to record several finds in a row. Adding an item that you already carry raises its quantity.
+- Book switch for a running adventure. A preview lists the stats that carry over and those that are hidden. Steps, inventory, fights and dice rolls stay, and you choose which book notes move along.
+- The combat dialog shows your own Skill, Stamina and Luck next to the enemy. Losses are counted during the fight and saved together with it.
+- Dice animation in the combat dialog. It shows one or two rolling dice before the result appears.
+- Settings dialog behind the gear icon in the top bar, with a switch for the dice animation. The setting applies to the current device. The animation is off by default on devices that request reduced motion.
+- Each book can define its own dice in the seed file, for example `dice: 1d6, 2d6, 1d20`. The server rejects other dice.
+
+### Changed
+- Timeline entries now show what happened in each step: items gained and lost, potions used, and stat changes with their reason. Several changes to one stat within a step appear as one net change.
+- The three manual checkboxes in the step form are gone. Markers set in earlier versions stay visible.
+- The layout uses larger touch targets. In landscape format, tablets show the timeline beside stats and inventory. In portrait format, the stats stay visible at the top.
+- The combat dialog places both fighters side by side and fits on a tablet without scrolling. Tapping the background no longer closes it.
+
+### Fixed
+- After an update, browsers could combine new pages with an outdated stylesheet or script. Static files now carry a version derived from their content, and browsers revalidate them.
+- Undo and redo now refresh stats, inventory and timeline together.
+- The buttons at the bottom of long dialogs were unreachable on small phones.
+
+### Upgrade notes
+- The database is migrated on the first start, and existing adventures are kept. Back up the database before you update. Returning to v0.2.0 with a migrated database is untested.
+
 ## [0.2.0] - 2026-06-01
 
 ### Added

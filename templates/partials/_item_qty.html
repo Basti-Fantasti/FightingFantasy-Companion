@@ -3,15 +3,15 @@
     <label class="label">{{:l10n.lbl_quantity}}</label>
     <div class="buttons is-centered">
       <button class="button is-touch ff-numeric" hx-post="{{:preview_url}}" hx-target="#item-qty" hx-swap="outerHTML"
-        hx-vals='{"item_id":"{{:item_id}}","item_name":"{{:item_name}}","original":"{{:original}}","working":"{{:working}}","delta":"-1"}'>&minus;1</button>
-      <input class="input is-large has-text-centered ff-numeric" type="number"
+        hx-vals='{"item_id":"{{:item_id}}","original":"{{:original}}","working":"{{:working}}","delta":"-1"}'>&minus;1</button>
+      <input class="input is-large has-text-centered ff-numeric" type="number" inputmode="numeric" min="0"
              hx-post="{{:preview_url}}" hx-trigger="change" hx-target="#item-qty" hx-swap="outerHTML"
-             hx-vals='{"item_id":"{{:item_id}}","item_name":"{{:item_name}}","original":"{{:original}}","delta":"0"}'
+             hx-vals='{"item_id":"{{:item_id}}","original":"{{:original}}","delta":"0"}'
              name="working" value="{{:working}}" style="max-width:6rem">
       <button class="button is-touch ff-numeric" hx-post="{{:preview_url}}" hx-target="#item-qty" hx-swap="outerHTML"
-        hx-vals='{"item_id":"{{:item_id}}","item_name":"{{:item_name}}","original":"{{:original}}","working":"{{:working}}","delta":"1"}'>+1</button>
+        hx-vals='{"item_id":"{{:item_id}}","original":"{{:original}}","working":"{{:working}}","delta":"1"}'>+1</button>
     </div>
-    <p class="has-text-grey is-size-7 ff-numeric">was {{:original}} &bull; &Delta; {{:delta_display}}</p>
+    <p class="has-text-grey is-size-7 ff-numeric">{{:l10n.lbl_was}} {{:original}} &bull; &Delta; {{:delta_display}}</p>
   </div>
   <div class="field has-text-centered">
     <form hx-post="{{:commit_url}}" hx-target="#inventory-panel" hx-swap="outerHTML">
@@ -19,7 +19,7 @@
       <input type="hidden" name="item_id" value="{{:item_id}}">
       <input type="hidden" name="quantity" value="{{:working}}">
       <input type="hidden" name="last_step_id" value="{{:last_step_id}}">
-      <button class="button is-primary">{{:l10n.btn_confirm}}</button>
+      <button class="button">{{:l10n.inv_set_quantity}}</button>
     </form>
   </div>
 </div>

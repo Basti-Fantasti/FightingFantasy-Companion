@@ -129,7 +129,7 @@ begin
     LQ.Connection := LC;
     LSql :=
       'SELECT ie.id, ie.step_id, ie.item_id, ie.kind, ie.item_name, ' +
-      'ie.quantity, ie.note ' +
+      'ie.quantity, ie.note, ie.charges_used ' +
       'FROM inventory_events ie ' +
       'JOIN steps s ON s.id = ie.step_id ' +
       'WHERE s.adventure_id = :a';
@@ -146,6 +146,7 @@ begin
       LEvent.ItemName := LQ.FieldByName('item_name').AsString;
       LEvent.Quantity := LQ.FieldByName('quantity').AsInteger;
       LEvent.Note     := LQ.FieldByName('note').AsString;
+      LEvent.ChargesUsed := LQ.FieldByName('charges_used').AsInteger;
       Result := Result + [LEvent];
       LQ.Next;
     end;

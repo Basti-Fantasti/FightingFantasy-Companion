@@ -36,12 +36,15 @@ type
     [Test] procedure RemovingTitleFromYamlDeletesItOnReload;
     [Test] procedure BookMissingFromYamlNotDeleted;
     [Test] procedure LoadSeed_PopulatesSpellsAndStartingItems;
+    /// <summary>Loads the shipped data/books_seed.yaml and checks the
+    ///   German titles and starting-item counts of the v0.3.0 books.</summary>
+    [Test] procedure ShippedSeed_HasGermanTitlesAndGear;
   end;
 
 implementation
 
 uses
-  System.SysUtils, System.IOUtils, System.Classes,
+  System.SysUtils, System.IOUtils, System.Classes, System.Variants,
   FireDAC.Comp.Client,
   Services.BookCatalogU, TestHelpers.DbU,
   Repositories.BooksU, Repositories.SpellDefsU,
@@ -301,6 +304,50 @@ begin
   finally
     if TFile.Exists(LPath) then TFile.Delete(LPath);
     TDbHelper.Drop(LConn);
+  end;
+end;
+
+procedure TBookCatalogServiceTests.ShippedSeed_HasGermanTitlesAndGear;
+var
+  LDb, LRoot: string;
+  LSvc: TBookCatalogService;
+  LC: TFDConnection;
+
+  procedure CheckBook(const ASlug, ATitle: string; AItemCount: Integer);
+  begin
+    Assert.AreEqual(ATitle, VarToStr(LC.ExecSQLScalar(
+      'SELECT t.title FROM book_titles t JOIN books b ON b.id=t.book_id ' +
+      'WHERE b.slug=:s AND t.lang=''de''', [ASlug])));
+    Assert.AreEqual<Integer>(AItemCount, LC.ExecSQLScalar(
+      'SELECT COUNT(*) FROM book_starting_items i ' +
+      'JOIN books b ON b.id=i.book_id WHERE b.slug=:s', [ASlug]));
+    Assert.AreEqual('Gewandtheit', VarToStr(LC.ExecSQLScalar(
+      'SELECT t.display_name FROM stat_def_titles t ' +
+      'JOIN stat_defs d ON d.id=t.stat_def_id JOIN books b ON b.id=d.book_id ' +
+      'WHERE b.slug=:s AND d.name=''skill'' AND t.lang=''de''', [ASlug])));
+  end;
+
+begin
+  LRoot := ExtractFileDir(ParamStr(0));
+  while not TFile.Exists(TPath.Combine(LRoot, 'FFCompanion.dpr')) do
+  begin
+    Assert.AreNotEqual(LRoot, ExtractFileDir(LRoot), 'repo root not found');
+    LRoot := ExtractFileDir(LRoot);
+  end;
+  LDb := TDbHelper.NewMemoryDb;
+  LSvc := TBookCatalogService.Create(LDb);
+  LC := TFDConnection.Create(nil);
+  try
+    LSvc.LoadSeed(TPath.Combine(TPath.Combine(LRoot, 'data'), 'books_seed.yaml'));
+    LC.ConnectionDefName := LDb;
+    LC.Open;
+    CheckBook('forest-of-doom', 'Der Forst der Finsternis', 4);
+    CheckBook('deathtrap-dungeon', 'Das Labyrinth des Todes', 4);
+    CheckBook('scorpion-swamp', 'Der Sumpf der Skorpione', 3);
+  finally
+    LC.Free;
+    LSvc.Free;
+    TDbHelper.Drop(LDb);
   end;
 end;
 

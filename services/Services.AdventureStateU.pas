@@ -45,7 +45,7 @@ interface
 
 uses
   System.Generics.Collections,
-  Models.AdventureSpellU;
+  Models.AdventureSpellU, Models.ItemTemplateU;
 
 type
   /// <summary>
@@ -54,6 +54,8 @@ type
   TStatSnapshot = record
     /// <summary>stat_defs.id this snapshot is for.</summary>
     StatDefId: Int64;
+    /// <summary>Machine name (stat_defs.name), e.g. 'stamina'.</summary>
+    Name: string;
     /// <summary>Localised display name for the active language.</summary>
     DisplayName: string;
     /// <summary>Stat kind ('integer', 'string', 'boolean', ...).</summary>
@@ -78,6 +80,10 @@ type
     Description: string;
     /// <summary>Net quantity after folding gain/lose/modify events.</summary>
     Quantity: Integer;
+    /// <summary>Charges left across all units (items with charges).</summary>
+    ChargesLeft: Integer;
+    /// <summary>Category, charges per unit and effect.</summary>
+    Meta: TItemMeta;
     /// <summary>Optional free-form note carried with the item.</summary>
     Note: string;
   end;
@@ -157,6 +163,7 @@ uses
   Repositories.InventoryItemsU,
   Repositories.SpellDefsU, Repositories.AdventureSpellsU,
   Models.SpellDefU,
+  Services.InventoryFoldU,
   Services.LocalizedTitleU;
 
 constructor TAdventureStateService.Create(const AConnectionName: string);
@@ -252,6 +259,7 @@ begin
         for LTitle in LTitles do
           LTitleDict.AddOrSetValue(LTitle.Lang, LTitle.DisplayName);
         LSnapshot.StatDefId   := LDef.Id;
+        LSnapshot.Name        := LDef.Name;
         LSnapshot.DisplayName := TLocalizedTitleService.Pick(LTitleDict,
           ACurrentLang, ADefaultLang, LDef.Name);
       finally
@@ -281,9 +289,9 @@ var
   LRow: TInventoryItemRow;
   LMeta: TDictionary<Int64, TInventoryItemRow>;
   LOrder: TList<Int64>;
-  LQuantities: TDictionary<Int64, Integer>;
+  LFolds: TDictionary<Int64, TItemFold>;
+  LFold: TItemFold;
   LId: Int64;
-  LQty: Integer;
   LItem: TInventoryItem;
 begin
   Result := TList<TInventoryItem>.Create;
@@ -291,7 +299,7 @@ begin
   LItemsRepo  := TInventoryItemsRepo.Create(FConn);
   LMeta := TDictionary<Int64, TInventoryItemRow>.Create;
   LOrder := TList<Int64>.Create;
-  LQuantities := TDictionary<Int64, Integer>.Create;
+  LFolds := TDictionary<Int64, TItemFold>.Create;
   try
     // Build a metadata lookup keyed by inventory_items.id.
     for LRow in LItemsRepo.ListByAdventure(AAdventureId) do
@@ -302,41 +310,42 @@ begin
     LEvents := LEventsRepo.ListByAdventure(AAdventureId, False);
     for LEvent in LEvents do
     begin
-      if not LQuantities.ContainsKey(LEvent.ItemId) then
+      if not LFolds.TryGetValue(LEvent.ItemId, LFold) then
       begin
         LOrder.Add(LEvent.ItemId);
-        LQuantities.Add(LEvent.ItemId, 0);
+        if LMeta.TryGetValue(LEvent.ItemId, LRow) then
+          LFold := TItemFold.Start(LRow.Meta.Charges)
+        else
+          LFold := TItemFold.Start(0);
       end;
-      if SameText(LEvent.Kind, 'gain') then
-        LQuantities[LEvent.ItemId] := LQuantities[LEvent.ItemId] + LEvent.Quantity
-      else if SameText(LEvent.Kind, 'lose') then
-        LQuantities[LEvent.ItemId] := LQuantities[LEvent.ItemId] - LEvent.Quantity
-      else if SameText(LEvent.Kind, 'modify') then
-        LQuantities[LEvent.ItemId] := LEvent.Quantity;
+      LFold.Apply(LEvent);
+      LFolds.AddOrSetValue(LEvent.ItemId, LFold);
     end;
 
     // Emit only items with a positive remaining quantity; resolve name +
     // description from inventory_items metadata.
     for LId in LOrder do
     begin
-      LQty := LQuantities[LId];
-      if LQty <= 0 then
+      LFold := LFolds[LId];
+      if LFold.Units <= 0 then
         Continue;
       if LId = 0 then
         Continue;  // skip legacy events with no resolved item identity
       LItem := Default(TInventoryItem);
       LItem.Id       := LId;
-      LItem.Quantity := LQty;
+      LItem.Quantity := LFold.Units;
+      LItem.ChargesLeft := LFold.Total;
       if LMeta.TryGetValue(LId, LRow) then
       begin
         LItem.Name        := LRow.Name;
         LItem.Description := LRow.Description;
+        LItem.Meta        := LRow.Meta;
       end;
       LItem.Note := '';
       Result.Add(LItem);
     end;
   finally
-    LQuantities.Free;
+    LFolds.Free;
     LOrder.Free;
     LMeta.Free;
     LItemsRepo.Free;
@@ -365,7 +374,10 @@ begin
       '       SUM(CASE WHEN a.consumed_at IS NULL THEN 1 ELSE 0 END) AS avail, ' +
       '       SUM(CASE WHEN a.consumed_at IS NULL THEN 0 ELSE 1 END) AS cons ' +
       'FROM adventure_spells a ' +
+      'JOIN adventures adv ON adv.id = a.adventure_id ' +
+      // Spells of a former book stay stored but are hidden after a switch.
       'JOIN spell_defs sd ON sd.id = a.spell_def_id ' +
+      '  AND sd.book_id = adv.book_id ' +
       'LEFT JOIN spell_def_titles t1 ' +
       '  ON t1.spell_def_id = sd.id AND t1.lang = :lang ' +
       'LEFT JOIN spell_def_titles t2 ' +

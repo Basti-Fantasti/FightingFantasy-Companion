@@ -1,26 +1,51 @@
-<div id="inventory-panel" class="box ff-charsheet">
+<div id="inventory-panel" class="box ff-charsheet"
+     hx-get="/adventures/{{:adventure.id}}/inventory"
+     hx-trigger="inventory-changed from:body" hx-swap="outerHTML">
   <div class="ff-section-head-row">
     <h3 class="ff-section-head">{{:l10n.inv_panel_title}}</h3>
-    <button class="button is-small is-primary"
+    <button class="button is-primary"
             hx-get="/adventures/{{:adventure.id}}/inventory/add/modal"
             hx-target="#modal-host" hx-swap="innerHTML">
       + {{:l10n.inv_add_item}}
     </button>
   </div>
-  <table class="table is-narrow is-fullwidth">
-    <tbody>
-    {{for item in inventory}}
-      <tr>
-        <td>
-          <button class="button is-ghost ff-item-btn"
-                  hx-get="/adventures/{{:adventure.id}}/inventory/items/{{:item.id}}/modal"
-                  hx-target="#modal-host" hx-swap="innerHTML">
-            {{:item.name}}{{if item.description}} <span class="ff-item-has-descr" title="{{:item.description}}">&#9432;</span>{{endif}}
-          </button>
-        </td>
-        <td class="has-text-right ff-numeric">&times;{{:item.quantity}}</td>
-      </tr>
+  {{if inventory_search}}
+  <input class="input mb-2" type="search" data-ff-inv-search
+         placeholder="{{:l10n.inv_search}}" aria-label="{{:l10n.inv_search}}">
+  {{endif}}
+  {{if inventory_empty}}<p class="has-text-grey">{{:l10n.inv_empty}}</p>{{endif}}
+  {{for group in inventory}}
+  <details class="ff-inv-group" data-ff-group="{{:group.key}}" open>
+    <summary>{{:group.label}} <span class="tag ff-numeric">{{:group.count}}</span></summary>
+    {{for item in group.entries}}
+    <div class="ff-inv-row" data-ff-name="{{:item.name}}">
+      <button class="button is-ghost ff-item-btn"
+              hx-get="/adventures/{{:adventure.id}}/inventory/items/{{:item.id}}/modal"
+              hx-target="#modal-host" hx-swap="innerHTML">
+        <span>{{:item.name}}{{if item.description}} <span class="ff-item-has-descr">&#9432;</span>{{endif}}</span>
+      </button>
+      {{if item.has_charges}}<span class="tag ff-numeric" title="{{:l10n.inv_charges_left}}">{{:item.charges}}</span>{{endif}}
+      {{if item.usable}}
+      <button class="button ff-use-btn"
+              hx-post="/adventures/{{:adventure.id}}/inventory/items/{{:item.id}}/use"
+              hx-include="#step-form [name=last_step_id]" hx-disabled-elt="this"
+              hx-target="#inventory-panel" hx-swap="outerHTML">{{:l10n.inv_use}}</button>
+      {{endif}}
+      <span class="ff-qty">
+        <button class="button ff-numeric" aria-label="{{:item.name}} &minus;1"
+                hx-post="/adventures/{{:adventure.id}}/inventory"
+                hx-vals='{"kind":"lose","item_id":"{{:item.id}}","quantity":"1"}'
+                hx-include="#step-form [name=last_step_id]"
+                hx-target="#inventory-panel" hx-swap="outerHTML">&minus;</button>
+        <b class="ff-numeric">{{:item.quantity}}</b>
+        <button class="button ff-numeric" aria-label="{{:item.name}} +1"
+                hx-post="/adventures/{{:adventure.id}}/inventory"
+                hx-vals='{"kind":"gain","item_id":"{{:item.id}}","quantity":"1"}'
+                hx-include="#step-form [name=last_step_id]"
+                hx-target="#inventory-panel" hx-swap="outerHTML">+</button>
+      </span>
+    </div>
     {{endfor}}
-    </tbody>
-  </table>
+  </details>
+  {{endfor}}
 </div>

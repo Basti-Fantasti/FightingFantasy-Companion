@@ -1,10 +1,12 @@
-<div id="stats-panel" class="box ff-charsheet">
+<div id="stats-panel" class="box ff-charsheet"
+     hx-get="/adventures/{{:adventure.id}}/stats"
+     hx-trigger="stats-changed from:body" hx-swap="outerHTML">
   <h3 class="ff-section-head">{{:l10n.stat_panel_title}}</h3>
   {{for stat in stats}}
   <div class="ff-stat-row">
     <div>
       <span class="ff-stat-name">{{:stat.display_name}}</span>
-      {{if stat.is_integer}}<br><span class="ff-stat-start">start {{:stat.start_value}}</span>{{endif}}
+      {{if stat.is_integer}}<br><span class="ff-stat-start">{{:l10n.lbl_start}} {{:stat.start_value}}</span>{{endif}}
     </div>
     <div>
       {{if stat.is_integer}}

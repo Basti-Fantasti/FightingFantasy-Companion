@@ -8,27 +8,22 @@
   Copyright (c) 1984-2026 GTR mbH
 
   Description:
-    Defines TCombatController, mounted under /adventures/:adv_id/combat.
-    Mirrors the stat editor pattern:
+    Defines TCombatController, mounted under /adventures/:adv_id/combat:
 
-      GET  /adventures/:id/combat/modal   - GetModal     (open the Kampf modal)
-      POST /adventures/:id/combat/preview - PostPreview  (stateless countdown)
-      POST /adventures/:id/combat         - PostCommit   (persist the fight)
+      GET  /adventures/:id/combat/modal - GetModal   (open the Kampf modal)
+      POST /adventures/:id/combat       - PostCommit (persist the fight)
 
-    The modal tracks only the enemy's STAMINA. PostPreview is stateless: the
-    client posts the enemy fields plus the current remaining STAMINA and a
-    delta; we recompute remaining (clamped at 0) and re-render. PostCommit
-    anchors a combat_records row to the current step (adventures.last_step_id),
-    sets the step's flag_fight marker, and fires HX-Trigger close-modal +
-    step-logged so the modal closes and the timeline refreshes with the chip.
-    The outcome is derived: enemy_stamina_end <= 0 -> 'defeated', else 'fled'.
+    The modal shows the player's own values next to the enemy's. Hits are
+    counted in the browser (static/js/app.js, "Combat counters") and reach the
+    server as differences when the fight is confirmed. PostCommit stores
+    everything on the current step and fires HX-Trigger close-modal +
+    step-logged + stats-changed, so the modal closes and the timeline and the
+    character sheet refresh.
 
   Dependencies:
     - DMVCFramework
     - Controllers.BaseU
-    - Repositories.AdventuresU, Repositories.StepsU, Repositories.BooksU,
-      Repositories.CombatRecordsU
-    - Services.LocalizedTitleU
+    - Services.AdventureStateU, Services.CombatU
 *******************************************************************************}
 
 unit Controllers.CombatU;
@@ -37,36 +32,20 @@ interface
 
 uses
   MVCFramework, MVCFramework.Commons,
-  Models.AdventureU,
   Controllers.BaseU;
 
 type
   /// <summary>
   ///   Controller backing the in-place Kampf (combat) modal on the play view.
-  ///   All three actions verify the adventure belongs to the current user and
+  ///   Both actions verify the adventure belongs to the current user and
   ///   return 404 on mismatch to avoid leaking adventure ids.
   /// </summary>
   [MVCPath('/adventures/($AdvId)/combat')]
   TCombatController = class(TBaseController)
-  strict private
-    /// <summary>
-    ///   Loads the adventure and verifies it belongs to the current user.
-    ///   On miss writes a 404 response and returns False; the caller must
-    ///   Exit without touching the response further.
-    /// </summary>
-    function TryLoadOwnedAdventure(AAdvId: Int64;
-      out AAdv: TAdventure): Boolean;
-
-    /// <summary>
-    ///   Populates the ViewData keys shared by GetModal, PostPreview, and
-    ///   PostCommit: the two labelled stat headers, the preview/commit/roll
-    ///   URLs, and last_step_id.
-    /// </summary>
-    procedure SeedCommonViewData(const AAdv: TAdventure);
   public
     /// <summary>
-    ///   Returns the Kampf modal fragment seeded with empty fields. Renders
-    ///   partials/_combat_modal.html.
+    ///   Returns the Kampf modal fragment with the player's current values and
+    ///   empty enemy fields. Renders partials/_combat_modal.html.
     /// </summary>
     [MVCPath('/modal')]
     [MVCHTTPMethod([httpGET])]
@@ -74,27 +53,8 @@ type
     procedure GetModal(AdvId: Int64);
 
     /// <summary>
-    ///   Stateless re-render of the modal with an updated remaining-stamina
-    ///   value. Computes new_working = working + delta (or start on reset),
-    ///   clamped at 0, and re-renders the same partial.
-    /// </summary>
-    [MVCPath('/preview')]
-    [MVCHTTPMethod([httpPOST])]
-    [MVCConsumes(TMVCMediaType.APPLICATION_FORM_URLENCODED)]
-    [MVCProduces(TMVCMediaType.TEXT_HTML)]
-    procedure PostPreview(AdvId: Int64;
-      [MVCFromContentField('enemy_name', '')] AEnemyName: string;
-      [MVCFromContentField('enemy_skill', '')] AEnemySkill: string;
-      [MVCFromContentField('enemy_stamina_start', '')] AStaminaStart: string;
-      [MVCFromContentField('working', '')] AWorking: string;
-      [MVCFromContentField('delta', '0')] ADelta: string;
-      [MVCFromContentField('reset', '')] AReset: string);
-
-    /// <summary>
-    ///   Persists a combat_records row against the current step, sets the
-    ///   step's flag_fight marker, and returns an empty body with HX-Trigger
-    ///   close-modal + step-logged so the modal closes and the timeline chip
-    ///   appears.
+    ///   Stores the fight and the player's losses on the current step. Returns
+    ///   an empty body; the HX-Trigger header closes the modal.
     /// </summary>
     [MVCPath('')]
     [MVCHTTPMethod([httpPOST])]
@@ -104,195 +64,99 @@ type
       [MVCFromContentField('enemy_name', '')] AEnemyName: string;
       [MVCFromContentField('enemy_skill', '')] AEnemySkill: string;
       [MVCFromContentField('enemy_stamina_start', '')] AStaminaStart: string;
-      [MVCFromContentField('working', '')] AWorking: string;
+      [MVCFromContentField('enemy_delta', '')] AEnemyDelta: string;
+      [MVCFromContentField('own_stamina', '')] AOwnStamina: string;
+      [MVCFromContentField('own_luck', '')] AOwnLuck: string;
       [MVCFromContentField('last_step_id', '')] ALastStepRaw: string);
   end;
 
 implementation
 
 uses
-  System.SysUtils, System.Generics.Collections,
+  System.SysUtils, System.Math, System.Generics.Collections,
+  JsonDataObjects,
   AppConfigU,
-  Models.StatDefU,
-  Repositories.AdventuresU,
-  Repositories.StepsU,
-  Repositories.BooksU,
-  Repositories.CombatRecordsU,
-  Services.LocalizedTitleU;
+  Models.AdventureU,
+  Services.AdventureStateU,
+  Services.CombatU;
 
 const
   CMainConnection = 'FFMain';
-  CTriggerCloseAndStep = '{"close-modal":{},"step-logged":{}}';
+  CTriggerRecorded =
+    '{"close-modal":{},"step-logged":{},"stats-changed":{}}';
 
-resourcestring
-  SAdventureGone = 'Adventure not found.';
-
-{ --- unit-level helpers --- }
-
-/// <summary>
-///   Returns the localised display name of a stat (e.g. 'skill' ->
-///   'Geschick' for de / 'Skill' for en) by walking the stat_defs and
-///   stat_def_titles tables via the provided <c>ABooks</c> repo.
-///   Falls back to <c>AStatName</c> when no translation is found.
-/// </summary>
-function ResolveStatName(ABooks: TBooksRepo; ABookId: Int64;
-  const AStatName, ACurrentLang, ADefaultLang: string): string;
-var
-  LDefs: TArray<TStatDef>;
-  LDef: TStatDef;
-  LTitles: TArray<TStatDefTitle>;
-  LTitle: TStatDefTitle;
-  LDict: TDictionary<string, string>;
-  LDefId: Int64;
+/// <summary>Reads a signed counter value; empty or invalid text counts as 0.</summary>
+function ParseCount(const AText: string): Integer;
 begin
-  Result := AStatName;
-  LDefId := 0;
-  LDefs := ABooks.GetStatDefs(ABookId);
-  for LDef in LDefs do
-    if SameText(LDef.Name, AStatName) then
-    begin
-      LDefId := LDef.Id;
-      Break;
-    end;
-  if LDefId = 0 then
-    Exit;
-  LDict := TDictionary<string, string>.Create;
-  try
-    LTitles := ABooks.GetStatDefTitles(LDefId);
-    for LTitle in LTitles do
-      LDict.AddOrSetValue(LTitle.Lang, LTitle.DisplayName);
-    Result := TLocalizedTitleService.Pick(LDict, ACurrentLang, ADefaultLang,
-      AStatName);
-  finally
-    LDict.Free;
-  end;
+  Result := StrToIntDef(Trim(AText), 0);
 end;
 
 { TCombatController }
 
-function TCombatController.TryLoadOwnedAdventure(AAdvId: Int64;
-  out AAdv: TAdventure): Boolean;
-var
-  LRepo: TAdventuresRepo;
-begin
-  Result := False;
-  LRepo := TAdventuresRepo.Create(CMainConnection);
-  try
-    if not LRepo.TryGetById(AAdvId, AAdv) then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-    if AAdv.UserId <> CurrentUserId then
-    begin
-      Context.Response.StatusCode := HTTP_STATUS.NotFound;
-      Render(SAdventureGone);
-      Exit;
-    end;
-  finally
-    LRepo.Free;
-  end;
-  Result := True;
-end;
-
-procedure TCombatController.SeedCommonViewData(const AAdv: TAdventure);
-var
-  LBooks: TBooksRepo;
-  LCurrentLang: string;
-begin
-  LCurrentLang := ViewData['current_lang'].AsString;
-  LBooks := TBooksRepo.Create(CMainConnection);
-  try
-    ViewData['enemy_skill_label'] :=
-      Format(L10n('combat_enemy_stat_fmt'),
-        [ResolveStatName(LBooks, AAdv.BookId, 'skill',
-          LCurrentLang, TAppConfig.DefaultLanguage)]);
-    ViewData['enemy_stamina_label'] :=
-      Format(L10n('combat_enemy_stat_fmt'),
-        [ResolveStatName(LBooks, AAdv.BookId, 'stamina',
-          LCurrentLang, TAppConfig.DefaultLanguage)]);
-  finally
-    LBooks.Free;
-  end;
-  ViewData['preview_url'] := '/adventures/' + IntToStr(AAdv.Id) + '/combat/preview';
-  ViewData['commit_url']  := '/adventures/' + IntToStr(AAdv.Id) + '/combat';
-  ViewData['roll_url']    := '/adventures/' + IntToStr(AAdv.Id) + '/roll';
-  ViewData['last_step_id'] := IntToStr(AAdv.LastStepId);
-end;
-
 procedure TCombatController.GetModal(AdvId: Int64);
 var
   LAdv: TAdventure;
+  LState: TAdventureStateService;
+  LStats: TList<TStatSnapshot>;
+  LStat: TStatSnapshot;
+  LOwn, LObj: TJsonObject;
 begin
   RequireLogin;
   if not TryLoadOwnedAdventure(AdvId, LAdv) then
     Exit;
 
-  SeedCommonViewData(LAdv);
-  ViewData['enemy_name']          := '';
-  ViewData['enemy_skill']         := '';
-  ViewData['enemy_stamina_start'] := '';
-  ViewData['working']             := '';
-  ViewData['remaining_display']   := #$2014;  // em dash, nothing entered yet
-  ViewData['defeated']            := False;
-
-  Render(RenderView('partials/_combat_modal'));
-end;
-
-procedure TCombatController.PostPreview(AdvId: Int64;
-  AEnemyName, AEnemySkill, AStaminaStart, AWorking, ADelta, AReset: string);
-var
-  LAdv: TAdventure;
-  LStart, LCur, LNew: Integer;
-begin
-  RequireLogin;
-  if not TryLoadOwnedAdventure(AdvId, LAdv) then
-    Exit;
-
-  LStart := StrToIntDef(Trim(AStaminaStart), 0);
-  if Trim(AReset) <> '' then
-    LNew := LStart
-  else
-  begin
-    if Trim(AWorking) = '' then
-      LCur := LStart
-    else
-      LCur := StrToIntDef(Trim(AWorking), 0);
-    LNew := LCur + StrToIntDef(Trim(ADelta), 0);
+  // Enemy labels use the book's stat names; custom books may lack a stat.
+  ViewData['skill_label'] := 'skill';
+  ViewData['stamina_label'] := 'stamina';
+  LOwn := TJsonObject.Create;
+  ViewData['own'] := LOwn;
+  LOwn.B['has_skill'] := False;
+  LOwn.B['has_stamina'] := False;
+  LOwn.B['has_luck'] := False;
+  LState := TAdventureStateService.Create(CMainConnection);
+  try
+    LStats := LState.GetStatsHistory(LAdv.Id,
+      ViewData['current_lang'].AsString, TAppConfig.DefaultLanguage);
+    try
+      for LStat in LStats do
+      begin
+        if not SameText(LStat.Kind, 'integer') then
+          Continue;
+        if SameText(LStat.Name, 'skill') or SameText(LStat.Name, 'stamina') then
+          ViewData[LowerCase(LStat.Name) + '_label'] := LStat.DisplayName;
+        LOwn.B['has_' + LowerCase(LStat.Name)] := True;
+        LObj := LOwn.O[LowerCase(LStat.Name)];
+        LObj.S['label'] := LStat.DisplayName;
+        LObj.S['value'] := IntToStr(StrToIntDef(LStat.Value, 0));
+      end;
+    finally
+      LStats.Free;
+    end;
+  finally
+    LState.Free;
   end;
-  if LNew < 0 then LNew := 0;
 
-  SeedCommonViewData(LAdv);
-  ViewData['enemy_name']          := Trim(AEnemyName);
-  ViewData['enemy_skill']         := Trim(AEnemySkill);
-  ViewData['enemy_stamina_start'] := Trim(AStaminaStart);
-  ViewData['working']             := IntToStr(LNew);
-  ViewData['remaining_display']   := IntToStr(LNew);
-  ViewData['defeated']            := (LStart > 0) and (LNew = 0);
-
+  ViewData['commit_url'] := '/adventures/' + IntToStr(LAdv.Id) + '/combat';
+  ViewData['roll_url'] := '/adventures/' + IntToStr(LAdv.Id) + '/roll';
+  ViewData['last_step_id'] := IntToStr(LAdv.LastStepId);
   Render(RenderView('partials/_combat_modal'));
 end;
 
 procedure TCombatController.PostCommit(AdvId: Int64;
-  AEnemyName, AEnemySkill, AStaminaStart, AWorking, ALastStepRaw: string);
+  AEnemyName, AEnemySkill, AStaminaStart, AEnemyDelta, AOwnStamina, AOwnLuck,
+  ALastStepRaw: string);
 var
   LAdv: TAdventure;
-  LClientLastStep: Int64;
-  LStart, LEnd, LSkill: Integer;
-  LOutcome: string;
-  LCombatRepo: TCombatRecordsRepo;
-  LStepsRepo: TStepsRepo;
+  LFight: TFight;
+  LSvc: TCombatService;
 begin
   RequireLogin;
   if not TryLoadOwnedAdventure(AdvId, LAdv) then
     Exit;
 
-  LClientLastStep := StrToInt64Def(Trim(ALastStepRaw), 0);
-
   // Optimistic concurrency: another tab logged a step between render and
   // submit. Reject with the same Bulma fragment shape as the stat editor.
-  if LClientLastStep <> LAdv.LastStepId then
+  if StrToInt64Def(Trim(ALastStepRaw), 0) <> LAdv.LastStepId then
   begin
     Context.Response.StatusCode := HTTP_STATUS.Conflict;
     Render(Format('<div class="notification is-danger">%s</div>',
@@ -309,34 +173,23 @@ begin
     Exit;
   end;
 
-  LStart := StrToIntDef(Trim(AStaminaStart), 0);
-  LSkill := StrToIntDef(Trim(AEnemySkill), 0);
-  if Trim(AWorking) = '' then
-    LEnd := LStart
-  else
-    LEnd := StrToIntDef(Trim(AWorking), 0);
-  if LEnd < 0 then LEnd := 0;
-  if (LStart > 0) and (LEnd <= 0) then
-    LOutcome := 'defeated'
-  else
-    LOutcome := 'fled';
+  LFight.EnemyName := Trim(AEnemyName);
+  LFight.EnemySkill := ParseCount(AEnemySkill);
+  LFight.EnemyStaminaStart := ParseCount(AStaminaStart);
+  LFight.EnemyStaminaEnd :=
+    Max(0, LFight.EnemyStaminaStart + ParseCount(AEnemyDelta));
+  LFight.Reason := Format(L10n('combat_reason_fmt'), [LFight.EnemyName]);
 
-  LCombatRepo := TCombatRecordsRepo.Create(CMainConnection);
+  LSvc := TCombatService.Create(CMainConnection);
   try
-    LCombatRepo.Insert(LAdv.Id, LAdv.LastStepId, Trim(AEnemyName),
-      LSkill, LStart, LEnd, LOutcome);
+    LSvc.RecordFight(LAdv.Id, LFight,
+      [TStatDelta.Make('stamina', ParseCount(AOwnStamina)),
+       TStatDelta.Make('luck', ParseCount(AOwnLuck))]);
   finally
-    LCombatRepo.Free;
+    LSvc.Free;
   end;
 
-  LStepsRepo := TStepsRepo.Create(CMainConnection);
-  try
-    LStepsRepo.SetFlagFight(LAdv.LastStepId, True);
-  finally
-    LStepsRepo.Free;
-  end;
-
-  Context.Response.SetCustomHeader('HX-Trigger', CTriggerCloseAndStep);
+  Context.Response.SetCustomHeader('HX-Trigger', CTriggerRecorded);
   Render('');
 end;
 

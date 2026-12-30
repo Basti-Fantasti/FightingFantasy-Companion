@@ -41,7 +41,63 @@
   author: Ian Livingstone
   titles:
     en: Deathtrap Dungeon
+    de: Das Labyrinth des Todes
   stats:
-    - { name: skill,   kind: integer, default: 0, titles: { en: Skill,   de: Geschicklichkeit } }
-    - { name: stamina, kind: integer, default: 0, titles: { en: Stamina, de: Ausdauer } }
+    - { name: skill,   kind: integer, default: 0, titles: { en: Skill,   de: Gewandtheit } }
+    - { name: stamina, kind: integer, default: 0, titles: { en: Stamina, de: Stärke } }
     - { name: luck,    kind: integer, default: 0, titles: { en: Luck,    de: Glück } }
+  starting_inventory:
+    - { slug: sword,         titles: { de: Schwert,      en: Sword } }
+    - { slug: leather-armor, titles: { de: Lederrüstung, en: Leather Armor } }
+    - { slug: backpack,      titles: { de: Rucksack,     en: Backpack } }
+    - { slug: provisions,    quantity: 10, category: provisions, titles: { de: Proviant, en: Provisions } }
+  item_templates:
+    - { slug: potion-skill,   category: potion, charges: 2, effect_stat: skill,   start_choice: true, titles: { de: Gewandtheitstrank, en: Potion of Skill } }
+    - { slug: potion-stamina, category: potion, charges: 2, effect_stat: stamina, start_choice: true, titles: { de: Stärketrank,       en: Potion of Strength } }
+    - { slug: potion-luck,    category: potion, charges: 2, effect_stat: luck, effect_bonus: 1, start_choice: true, titles: { de: Glückstrank, en: Potion of Fortune } }
+
+- slug: forest-of-doom
+  author: Ian Livingstone
+  titles:
+    en: The Forest of Doom
+    de: Der Forst der Finsternis
+  stats:
+    - { name: skill,   kind: integer, default: 0, titles: { en: Skill,   de: Gewandtheit } }
+    - { name: stamina, kind: integer, default: 0, titles: { en: Stamina, de: Stärke } }
+    - { name: luck,    kind: integer, default: 0, titles: { en: Luck,    de: Glück } }
+  starting_inventory:
+    - { slug: sword,         titles: { de: Schwert,      en: Sword } }
+    - { slug: leather-armor, titles: { de: Lederrüstung, en: Leather Armor } }
+    - { slug: backpack,      titles: { de: Rucksack,     en: Backpack } }
+    - { slug: provisions,    quantity: 10, category: provisions, titles: { de: Proviant, en: Provisions } }
+  item_templates:
+    - { slug: potion-skill,   category: potion, charges: 2, effect_stat: skill,   start_choice: true, titles: { de: Gewandtheitstrank, en: Potion of Skill } }
+    - { slug: potion-stamina, category: potion, charges: 2, effect_stat: stamina, start_choice: true, titles: { de: Stärketrank,       en: Potion of Strength } }
+    - { slug: potion-luck,    category: potion, charges: 2, effect_stat: luck, effect_bonus: 1, start_choice: true, titles: { de: Glückstrank, en: Potion of Fortune } }
+
+- slug: scorpion-swamp
+  author: Steve Jackson (US)
+  titles:
+    en: Scorpion Swamp
+    de: Der Sumpf der Skorpione
+  stats:
+    - { name: skill,   kind: integer, default: 0, titles: { en: Skill,   de: Gewandtheit } }
+    - { name: stamina, kind: integer, default: 0, titles: { en: Stamina, de: Stärke } }
+    - { name: luck,    kind: integer, default: 0, titles: { en: Luck,    de: Glück } }
+  starting_inventory:
+    - { slug: sword,         titles: { de: Schwert,      en: Sword } }
+    - { slug: chainmail,     titles: { de: Kettenhemd,   en: Chainmail } }
+    - { slug: backpack,      titles: { de: Rucksack,     en: Backpack } }
+  item_templates:
+    - { slug: stone-skill, category: stone, group: neutral, charges: 1, titles: { de: Gewandtheit, en: Skill } }
+    - { slug: stone-stamina, category: stone, group: neutral, charges: 1, titles: { de: Stärke, en: Stamina } }
+    - { slug: stone-luck, category: stone, group: neutral, charges: 1, titles: { de: Glück, en: Luck } }
+    - { slug: stone-fire, category: stone, group: neutral, charges: 1, titles: { de: Feuer, en: Fire } }
+    - { slug: stone-ice, category: stone, group: neutral, charges: 1, titles: { de: Eis, en: Ice } }
+    - { slug: stone-illusion, category: stone, group: neutral, charges: 1, titles: { de: Illusion, en: Illusion } }
+    - { slug: stone-friendship, category: stone, group: good, charges: 1, titles: { de: Freundschaft, en: Friendship } }
+    - { slug: stone-growth, category: stone, group: good, charges: 1, titles: { de: Wachstum, en: Growth } }
+    - { slug: stone-bless, category: stone, group: good, charges: 1, titles: { de: Segen, en: Bless } }
+    - { slug: stone-fear, category: stone, group: evil, charges: 1, titles: { de: Furcht, en: Fear } }
+    - { slug: stone-withering, category: stone, group: evil, charges: 1, titles: { de: Welken, en: Withering } }
+    - { slug: stone-curse, category: stone, group: evil, charges: 1, titles: { de: Fluch, en: Curse } }

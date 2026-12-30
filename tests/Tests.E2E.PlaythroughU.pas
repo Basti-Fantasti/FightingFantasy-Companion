@@ -18,21 +18,7 @@
     end. It complements the per-unit fixtures by guaranteeing the controllers,
     views, middlewares, services and repositories compose correctly.
 
-    Path handling:
-      - TAppConfig.AppPath resolves to the test executable directory. Required
-        runtime assets (l10n, templates, data) are copied next to the exe at
-        SetUp time so the controller's L10n loader, the TemplatePro view
-        engine and the seed loader all find their inputs without depending on
-        the current working directory.
-      - The static-files middleware tolerates a missing static dir, so we do
-        not have to mirror it.
-
-    Database lifecycle:
-      - DATABASE_PATH points at a per-test unique file under TPath.GetTempPath
-        so concurrent test runs (and re-runs after crashes) do not collide.
-      - The FFMain FireDAC connection def is created lazily by WebModuleCreate
-        on the first request; TearDown closes and deletes it, then removes
-        the backing SQLite file.
+    Server and database handling live in Tests.E2E.BaseU.
 
   Dependencies:
     - DUnitX
@@ -48,7 +34,7 @@ interface
 
 uses
   DUnitX.TestFramework,
-  System.Classes;
+  Tests.E2E.BaseU;
 
 type
   /// <summary>
@@ -56,33 +42,9 @@ type
   ///   drives a complete playthrough over HTTP.
   /// </summary>
   [TestFixture]
-  TPlaythroughE2ETests = class
-  private
-    FServer: TObject;
-    FBaseUrl: string;
-    FDbPath: string;
-    FPrevCurrentDir: string;
-    FAssetsPrepared: Boolean;
-    /// <summary>
-    ///   Copies l10n, templates and data trees from the repository root next
-    ///   to the test executable so TAppConfig.AppPath-based asset resolution
-    ///   works regardless of the current working directory.
-    /// </summary>
-    procedure PrepareAssets;
-    /// <summary>Starts the WebBroker bridge on the configured port.</summary>
-    procedure StartServer(APort: Integer);
-    /// <summary>Stops the bridge and frees the underlying object.</summary>
-    procedure StopServer;
-    /// <summary>Extracts the integer value of a named hidden input field.</summary>
-    function ExtractHiddenInt(const AHtml, AFieldName: string): Int64;
-    /// <summary>
-    ///   Returns the value of the named Set-Cookie from a response header list,
-    ///   or '' when absent. Parses up to the first ';'.
-    /// </summary>
-    function ExtractSetCookie(AHeaders: TStrings; const AName: string): string;
+  [Category('E2E')]
+  TPlaythroughE2ETests = class(TE2ETestBase)
   public
-    [Setup] procedure SetUp;
-    [TearDown] procedure TearDown;
     /// <summary>
     ///   Runs the signup + adventure + six-step + undo sequence and asserts
     ///   the resulting graph.json shape (5 nodes, 4 edges, current=200,
@@ -149,223 +111,15 @@ type
 implementation
 
 uses
-  System.SysUtils, System.IOUtils, System.NetEncoding,
+  System.SysUtils, System.Classes, System.NetEncoding,
   System.RegularExpressions,
-  Winapi.Windows,
-  Web.HTTPApp, Web.WebReq, Web.WebBroker,
-  IdHTTPWebBrokerBridge,
   IdHTTP, IdCookieManager, IdGlobalProtocols,
   JsonDataObjects,
-  FireDAC.Stan.Intf, FireDAC.Comp.Client, FireDAC.Stan.Def,
-  MVCFramework.SQLGenerators.Sqlite,
-  WebModuleU,
-  AppConfigU,
-  Repositories.MigrationU,
-  Services.BookCatalogU,
-  Repositories.BooksU, Repositories.SpellDefsU,
+  Repositories.SpellDefsU,
   Repositories.AdventureSpellsU,
   Models.SpellDefU, Models.AdventureSpellU;
 
-const
-  CTestPort = 18900;
-  CConnName = 'FFMain';
-
-function RepoRoot: string;
-begin
-  // tests\bin\Win64\Debug\FFCompanionTests.exe -> four levels up = repo root.
-  Result := TPath.GetFullPath(
-    TPath.Combine(ExtractFileDir(ParamStr(0)), '..\..\..\..'));
-end;
-
-procedure CopyTreeIfMissing(const ASrc, ADst: string);
-var
-  LFiles: TArray<string>;
-  LFile, LRel, LDstFile, LDstDir: string;
-begin
-  if not TDirectory.Exists(ASrc) then
-    Exit;
-  if not TDirectory.Exists(ADst) then
-    TDirectory.CreateDirectory(ADst);
-  LFiles := TDirectory.GetFiles(ASrc, '*', TSearchOption.soAllDirectories);
-  for LFile in LFiles do
-  begin
-    LRel := LFile.Substring(Length(ASrc));
-    if LRel.StartsWith(TPath.DirectorySeparatorChar) then
-      LRel := LRel.Substring(1);
-    LDstFile := TPath.Combine(ADst, LRel);
-    LDstDir := ExtractFilePath(LDstFile);
-    if not TDirectory.Exists(LDstDir) then
-      TDirectory.CreateDirectory(LDstDir);
-    // Always overwrite: a stale copy of a tracked asset (e.g. books_seed.yaml
-    // missing newly added spells) silently breaks tests that depend on the
-    // fresh content. The copy is cheap and only runs once per process.
-    TFile.Copy(LFile, LDstFile, True);
-  end;
-end;
-
 { TPlaythroughE2ETests }
-
-procedure TPlaythroughE2ETests.PrepareAssets;
-var
-  LExeDir, LRoot: string;
-begin
-  if FAssetsPrepared then
-    Exit;
-  LExeDir := ExtractFileDir(ParamStr(0));
-  LRoot := RepoRoot;
-  CopyTreeIfMissing(TPath.Combine(LRoot, 'l10n'),
-    TPath.Combine(LExeDir, 'l10n'));
-  CopyTreeIfMissing(TPath.Combine(LRoot, 'templates'),
-    TPath.Combine(LExeDir, 'templates'));
-  CopyTreeIfMissing(TPath.Combine(LRoot, 'data'),
-    TPath.Combine(LExeDir, 'data'));
-  FAssetsPrepared := True;
-end;
-
-procedure TPlaythroughE2ETests.StartServer(APort: Integer);
-var
-  LBridge: TIdHTTPWebBrokerBridge;
-begin
-  if (WebRequestHandler.WebModuleClass = nil) or
-     not WebRequestHandler.WebModuleClass.InheritsFrom(TWebModule) then
-    WebRequestHandler.WebModuleClass := WebModuleClass;
-
-  LBridge := TIdHTTPWebBrokerBridge.Create(nil);
-  try
-    LBridge.DefaultPort := APort;
-    LBridge.Active := True;
-    FServer := LBridge;
-  except
-    LBridge.Free;
-    raise;
-  end;
-end;
-
-procedure TPlaythroughE2ETests.StopServer;
-var
-  LBridge: TIdHTTPWebBrokerBridge;
-begin
-  if FServer = nil then
-    Exit;
-  LBridge := TIdHTTPWebBrokerBridge(FServer);
-  try
-    LBridge.Active := False;
-  except
-    // swallow: shutdown errors must not mask the test outcome
-  end;
-  LBridge.Free;
-  FServer := nil;
-end;
-
-procedure EnsureFreshFFMainDef(const ADbPath: string);
-var
-  LDef: IFDStanConnectionDef;
-begin
-  LDef := FDManager.ConnectionDefs.FindConnectionDef(CConnName);
-  if LDef <> nil then
-  begin
-    try FDManager.CloseConnectionDef(CConnName); except end;
-    try LDef.Delete; except end;
-  end;
-  TMigrationRunner.CreateFileConnection(ADbPath);
-end;
-
-procedure TPlaythroughE2ETests.SetUp;
-var
-  LGuid: TGUID;
-  LCatalog: TBookCatalogService;
-begin
-  FPrevCurrentDir := GetCurrentDir;
-  PrepareAssets;
-
-  CreateGUID(LGuid);
-  FDbPath := TPath.Combine(TPath.GetTempPath,
-    'ff-e2e-' + GUIDToString(LGuid).Replace('{', '').Replace('}', '')
-    + '.db');
-
-  SetEnvironmentVariable('DATABASE_PATH', PChar(FDbPath));
-  SetEnvironmentVariable('DEFAULT_LANGUAGE', 'de');
-
-  // Switch cwd to the exe dir so the static-files middleware (and any other
-  // relative-path consumers) resolve against the asset copy we just made.
-  SetCurrentDir(ExtractFileDir(ParamStr(0)));
-
-  StartServer(CTestPort);
-  FBaseUrl := Format('http://127.0.0.1:%d', [CTestPort]);
-
-  // WebModuleCreate registers the FFMain conn def + runs migrations + loads
-  // seeds lazily on first request, but the Indy bridge reuses a cached
-  // TWebModule across tests in this fixture, skipping re-registration after
-  // TearDown wipes the def. Also CreateFileConnection is a no-op when a def
-  // already exists, so we must ensure no stale def points at the previous
-  // test's (now-deleted) db file. Recreate everything here so each test
-  // sees a fresh def + schema + seeded book catalogue.
-  EnsureFreshFFMainDef(FDbPath);
-  TMigrationRunner.RunOnConnection(CConnName);
-  LCatalog := TBookCatalogService.Create(CConnName);
-  try
-    LCatalog.LoadSeed(TAppConfig.SeedYamlPath);
-  finally
-    LCatalog.Free;
-  end;
-end;
-
-procedure TPlaythroughE2ETests.TearDown;
-var
-  LDef: IFDStanConnectionDef;
-begin
-  StopServer;
-
-  // Tear down the FFMain connection def created by WebModuleCreate so the
-  // next test gets a fresh database path.
-  LDef := FDManager.ConnectionDefs.FindConnectionDef(CConnName);
-  if LDef <> nil then
-  begin
-    try
-      FDManager.CloseConnectionDef(CConnName);
-    except
-      // ignore
-    end;
-    try
-      LDef.Delete;
-    except
-      // ignore
-    end;
-  end;
-
-  SetEnvironmentVariable('DATABASE_PATH', nil);
-  SetEnvironmentVariable('DEFAULT_LANGUAGE', nil);
-  SetCurrentDir(FPrevCurrentDir);
-
-  if (FDbPath <> '') and TFile.Exists(FDbPath) then
-  begin
-    try
-      TFile.Delete(FDbPath);
-    except
-      // best-effort; OS may still hold the handle briefly after FireDAC close
-    end;
-  end;
-end;
-
-function TPlaythroughE2ETests.ExtractHiddenInt(const AHtml,
-  AFieldName: string): Int64;
-var
-  LMatch: TMatch;
-  LPattern: string;
-begin
-  // Matches: <input ... name="<field>" ... value="<digits>"> OR value before name
-  LPattern := 'name="' + AFieldName + '"\s+value="(-?\d+)"';
-  LMatch := TRegEx.Match(AHtml, LPattern);
-  if not LMatch.Success then
-  begin
-    LPattern := 'value="(-?\d+)"\s+name="' + AFieldName + '"';
-    LMatch := TRegEx.Match(AHtml, LPattern);
-  end;
-  if not LMatch.Success then
-    Result := 0
-  else
-    Result := StrToInt64Def(LMatch.Groups[1].Value, 0);
-end;
 
 procedure TPlaythroughE2ETests.FullPlaythroughProducesExpectedGraph;
 var
@@ -704,31 +458,6 @@ begin
   end;
 end;
 
-function TPlaythroughE2ETests.ExtractSetCookie(AHeaders: TStrings;
-  const AName: string): string;
-var
-  I, LSemi: Integer;
-  LLine, LPrefix, LVal: string;
-begin
-  Result := '';
-  LPrefix := AName + '=';
-  for I := 0 to AHeaders.Count - 1 do
-  begin
-    LLine := AHeaders[I];
-    // Headers come as 'Set-Cookie: ff_remember=abc; Path=/; ...'
-    if LLine.StartsWith('Set-Cookie:', True) then
-      LLine := Trim(Copy(LLine, Length('Set-Cookie:') + 1, MaxInt));
-    if LLine.StartsWith(LPrefix, True) then
-    begin
-      LVal := Copy(LLine, Length(LPrefix) + 1, MaxInt);
-      LSemi := Pos(';', LVal);
-      if LSemi > 0 then
-        LVal := Copy(LVal, 1, LSemi - 1);
-      Exit(Trim(LVal));
-    end;
-  end;
-end;
-
 procedure TPlaythroughE2ETests.RememberCookieRehydratesSession;
 var
   LHttp: TIdHTTP;
@@ -952,6 +681,22 @@ begin
       'undo response should swap the step form out-of-band. Body: ' + LResp);
     Assert.IsTrue(LResp.Contains('name="from_section" value="10"'),
       'step form "from" field should roll back to section 10. Body: ' + LResp);
+
+    // An item gained after the undo must anchor to the surviving step;
+    // anchored to the undone one it would vanish from the inventory.
+    LLastStepId := ExtractHiddenInt(LResp, 'last_step_id');
+    LBody := TStringList.Create;
+    try
+      LBody.Add('kind=gain');
+      LBody.Add('item_name=PostUndoRing');
+      LBody.Add('quantity=1');
+      LBody.Add('last_step_id=' + IntToStr(LLastStepId));
+      PostForm('/adventures/1/inventory', LBody, 200, LResp);
+    finally
+      LBody.Free;
+    end;
+    Assert.IsTrue(LResp.Contains('PostUndoRing'),
+      'item added after an undo should stay visible. Body: ' + LResp);
   finally
     LCookies.Free;
     LHttp.Free;
@@ -1026,7 +771,7 @@ begin
     LBody := TStringList.Create;
     try LBody.Add('name=Sword');
       LResp := LHttp.Post(FBaseUrl + '/adventures/1/inventory/items/' +
-        IntToStr(LItemId) + '/rename', LBody); finally LBody.Free; end;
+        IntToStr(LItemId) + '/details', LBody); finally LBody.Free; end;
     Assert.IsTrue(LResp.Contains('Sword') and not LResp.Contains('Swrod'),
       'rename should replace the item name in the panel. Body: ' + LResp);
   finally

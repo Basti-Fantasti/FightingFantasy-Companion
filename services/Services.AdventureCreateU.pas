@@ -55,6 +55,8 @@ type
     Keep: Boolean;
     Name: string;
     Quantity: Integer;
+    /// <summary>Item category key; unknown values become 'other'.</summary>
+    Category: string;
   end;
 
   /// <summary>One row of the spell-selection form. Count copies of the
@@ -75,6 +77,8 @@ type
     /// <summary>StatDef id of the stat that bounds the spell budget; 0
     /// when the book has no spells.</summary>
     SpellBudgetStatDefId: Int64;
+    /// <summary>Item template picked as start choice; 0 for none.</summary>
+    StartTemplateId: Int64;
   end;
 
   /// <summary>Service-layer orchestrator for new adventure runs.</summary>
@@ -101,6 +105,8 @@ implementation
 
 uses
   System.Math,
+  Models.ItemTemplateU,
+  Repositories.ItemTemplatesU,
   Repositories.AdventuresU,
   Repositories.StepsU,
   Repositories.InventoryEventsU,
@@ -151,6 +157,8 @@ var
   LBudget, LTotal, I: Integer;
   LInstanceOrd: Integer;
   LGearItemId: Int64;
+  LTemplates: TItemTemplatesRepo;
+  LTemplate: TItemTemplate;
 begin
   // Validate spell budget when the book defines a bounding stat.
   if ARequest.SpellBudgetStatDefId > 0 then
@@ -173,6 +181,7 @@ begin
   LItemsRepo := TInventoryItemsRepo.Create(FConn);
   LStat := TStatChangesRepo.Create(FConn);
   LAS := TAdventureSpellsRepo.Create(FConn);
+  LTemplates := TItemTemplatesRepo.Create(FConn);
   try
     Result := LAdvRepo.Create(ARequest.UserId, ARequest.BookId,
       ARequest.Title);
@@ -184,10 +193,21 @@ begin
     for LGear in ARequest.GearRows do
       if LGear.Keep and (Trim(LGear.Name) <> '') then
       begin
-        LGearItemId := LItemsRepo.FindOrCreate(Result, LGear.Name);
+        LGearItemId := LItemsRepo.FindOrCreateWithMeta(Result, LGear.Name,
+          TItemMeta.Make(LGear.Category, 0, '', 0));
         LInv.Insert(LSetupId, LGearItemId, 'gain', LGear.Name,
           Max(1, LGear.Quantity), '');
       end;
+
+    // Start choice, e.g. one of the three potions.
+    if (ARequest.StartTemplateId > 0)
+      and LTemplates.TryGet(ARequest.BookId, ARequest.StartTemplateId,
+        ARequest.Lang, LTemplate) and LTemplate.StartChoice then
+    begin
+      LGearItemId := LItemsRepo.FindOrCreateWithMeta(Result,
+        LTemplate.DisplayName, LTemplate.Meta);
+      LInv.Insert(LSetupId, LGearItemId, 'gain', LTemplate.DisplayName, 1, '');
+    end;
 
     // Initial stat values -> one stat_change row each (old NULL, new=value)
     for LStatVal in ARequest.StatValues do
@@ -206,6 +226,7 @@ begin
 
     LAdvRepo.SetLastStepId(Result, LSetupId);
   finally
+    LTemplates.Free;
     LAS.Free;
     LStat.Free;
     LItemsRepo.Free;

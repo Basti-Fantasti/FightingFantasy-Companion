@@ -149,7 +149,13 @@
             <FormType>dfm</FormType>
             <DesignClass>TWebModule</DesignClass>
         </DCCReference>
+        <DCCReference Include="Tests.Services.V030U.pas"/>
+        <DCCReference Include="..\services\Services.CombatU.pas"/>
+        <DCCReference Include="..\services\Services.AssetVersionU.pas"/>
+        <DCCReference Include="Tests.Services.AssetVersionU.pas"/>
+        <DCCReference Include="Tests.E2E.BaseU.pas"/>
         <DCCReference Include="Tests.E2E.PlaythroughU.pas"/>
+        <DCCReference Include="Tests.E2E.V030U.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

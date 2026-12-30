@@ -22,7 +22,8 @@ unit Repositories.InventoryItemsU;
 interface
 
 uses
-  System.SysUtils;
+  System.SysUtils,
+  Models.ItemTemplateU;
 
 type
   /// <summary>Raised when a rename collides with an existing item name.</summary>
@@ -38,6 +39,8 @@ type
     AdventureId: Int64;
     Name: string;
     Description: string;
+    /// <summary>Category, charges and effect.</summary>
+    Meta: TItemMeta;
   end;
 
   /// <summary>Read/write access to the inventory_items table.</summary>
@@ -63,6 +66,17 @@ type
 
     /// <summary>Sets the item's free-text description.</summary>
     procedure SetDescription(AAdvId, AItemId: Int64; const AText: string);
+
+    /// <summary>Sets category, charges and effect of an item.</summary>
+    procedure SetMeta(AAdvId, AItemId: Int64; const AMeta: TItemMeta);
+
+    /// <summary>
+    ///   Like FindOrCreate, but applies the metadata to a new item. An existing
+    ///   item without charges gets it too when it has no category yet or when
+    ///   the metadata adds charges (e.g. a hand-made potion entry).
+    /// </summary>
+    function FindOrCreateWithMeta(AAdvId: Int64; const AName: string;
+      const AMeta: TItemMeta): Int64;
   end;
 
 implementation
@@ -75,6 +89,18 @@ begin
   Result := TFDConnection.Create(nil);
   Result.ConnectionDefName := AName;
   Result.Open;
+end;
+
+function ReadItemRow(AQ: TFDQuery): TInventoryItemRow;
+begin
+  Result.Id          := AQ.FieldByName('id').AsLargeInt;
+  Result.AdventureId := AQ.FieldByName('adventure_id').AsLargeInt;
+  Result.Name        := AQ.FieldByName('name').AsString;
+  Result.Description := AQ.FieldByName('description').AsString;
+  Result.Meta := TItemMeta.Make(AQ.FieldByName('category').AsString,
+    AQ.FieldByName('charges').AsInteger,
+    AQ.FieldByName('effect_stat').AsString,
+    AQ.FieldByName('effect_bonus').AsInteger);
 end;
 
 constructor TInventoryItemsRepo.Create(const AConnectionName: string);
@@ -109,14 +135,11 @@ begin
   LQ := TFDQuery.Create(nil);
   try
     LQ.Connection := LC;
-    LQ.Open('SELECT id, adventure_id, name, description FROM inventory_items ' +
+    LQ.Open('SELECT * FROM inventory_items ' +
       'WHERE id=:i AND adventure_id=:a', [AItemId, AAdvId]);
     if LQ.Eof then
       raise EInventoryItemNotFound.Create('inventory item not found');
-    Result.Id          := LQ.FieldByName('id').AsLargeInt;
-    Result.AdventureId := LQ.FieldByName('adventure_id').AsLargeInt;
-    Result.Name        := LQ.FieldByName('name').AsString;
-    Result.Description := LQ.FieldByName('description').AsString;
+    Result := ReadItemRow(LQ);
   finally
     LQ.Free;
     LC.Free;
@@ -128,22 +151,17 @@ function TInventoryItemsRepo.ListByAdventure(
 var
   LC: TFDConnection;
   LQ: TFDQuery;
-  LRow: TInventoryItemRow;
 begin
   Result := nil;
   LC := NewConn(FConn);
   LQ := TFDQuery.Create(nil);
   try
     LQ.Connection := LC;
-    LQ.Open('SELECT id, adventure_id, name, description FROM inventory_items ' +
+    LQ.Open('SELECT * FROM inventory_items ' +
       'WHERE adventure_id=:a', [AAdvId]);
     while not LQ.Eof do
     begin
-      LRow.Id          := LQ.FieldByName('id').AsLargeInt;
-      LRow.AdventureId := LQ.FieldByName('adventure_id').AsLargeInt;
-      LRow.Name        := LQ.FieldByName('name').AsString;
-      LRow.Description  := LQ.FieldByName('description').AsString;
-      Result := Result + [LRow];
+      Result := Result + [ReadItemRow(LQ)];
       LQ.Next;
     end;
   finally
@@ -185,6 +203,34 @@ begin
   finally
     LC.Free;
   end;
+end;
+
+procedure TInventoryItemsRepo.SetMeta(AAdvId, AItemId: Int64;
+  const AMeta: TItemMeta);
+var
+  LC: TFDConnection;
+begin
+  LC := NewConn(FConn);
+  try
+    LC.ExecSQL('UPDATE inventory_items SET category=:c, charges=:h, ' +
+      'effect_stat=:s, effect_bonus=:b WHERE id=:i AND adventure_id=:a',
+      [AMeta.Category, AMeta.Charges, AMeta.EffectStat, AMeta.EffectBonus,
+       AItemId, AAdvId]);
+  finally
+    LC.Free;
+  end;
+end;
+
+function TInventoryItemsRepo.FindOrCreateWithMeta(AAdvId: Int64;
+  const AName: string; const AMeta: TItemMeta): Int64;
+var
+  LRow: TInventoryItemRow;
+begin
+  Result := FindOrCreate(AAdvId, AName);
+  LRow := GetById(AAdvId, Result);
+  if (LRow.Meta.Charges = 0)
+    and ((LRow.Meta.Category = CATEGORY_OTHER) or (AMeta.Charges > 0)) then
+    SetMeta(AAdvId, Result, AMeta);
 end;
 
 end.

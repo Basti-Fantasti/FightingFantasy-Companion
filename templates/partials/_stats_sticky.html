@@ -1,0 +1,7 @@
+<div id="stats-sticky" class="ff-stats-sticky"{{if oob}} hx-swap-oob="true"{{endif}}>
+  {{for stat in stats}}
+    {{if stat.is_integer}}
+    <span><span class="ff-sticky-label">{{:stat.display_name}}</span> <b>{{:stat.value}}</b></span>
+    {{endif}}
+  {{endfor}}
+</div>

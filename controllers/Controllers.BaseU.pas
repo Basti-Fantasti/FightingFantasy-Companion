@@ -28,7 +28,8 @@ unit Controllers.BaseU;
 interface
 
 uses
-  MVCFramework, MVCFramework.Commons, JsonDataObjects;
+  MVCFramework, MVCFramework.Commons, JsonDataObjects,
+  Models.AdventureU;
 
 type
   /// <summary>
@@ -82,6 +83,23 @@ type
     /// <returns>Translated text, or empty string when the key is absent.</returns>
     function L10n(const AKey: string): string;
 
+    /// <summary>
+    ///   Loads an adventure of the current user. Otherwise responds with 404
+    ///   (never 403, so ids of other users do not leak) and returns False.
+    /// </summary>
+    function TryLoadOwnedAdventure(AAdvId: Int64;
+      out AAdv: TAdventure): Boolean;
+
+    /// <summary>
+    ///   Sends HTMX client events. Non-ASCII characters are escaped because
+    ///   HTTP headers cannot carry them reliably.
+    /// </summary>
+    /// <param name="AJson">JSON object: event name -> detail.</param>
+    procedure SendTriggers(const AJson: string);
+
+    /// <summary>Responds with an error status and a notification fragment.</summary>
+    procedure RenderError(AStatus: Integer; const AMessage: string);
+
     /// <summary>Reads the raw remember-me token from the request cookie ('' if absent).</summary>
     function ReadRememberCookie: string;
 
@@ -122,12 +140,14 @@ uses
   System.SysUtils, System.IOUtils, System.DateUtils, System.NetEncoding, System.StrUtils,
   Web.HTTPApp,
   MVCFramework.Logger, MVCFramework.HTMX,
-  AppConfigU, SafeRedirectU, Services.RememberTokenU,
-  Repositories.UsersU, Models.UserU;
+  AppConfigU,
+  Services.AssetVersionU, SafeRedirectU, Services.RememberTokenU,
+  Repositories.UsersU, Repositories.AdventuresU, Models.UserU;
 
 resourcestring
   SL10nFileNotFound = 'Translation file not found, falling back to default: %s';
   SNotAuthenticated = 'Authentication required';
+  SAdventureGone = 'Adventure not found.';
 
 const
   CMainConnection   = 'FFMain';   // matches the FireDAC def used by controllers
@@ -178,6 +198,8 @@ begin
   // Expose the app version to every full page and HTMX fragment so the footer
   // (and any future surface) can render it without per-controller wiring.
   ViewData['app_version'] := TAppConfig.AppVersion;
+  // Appended to all static URLs, see Services.AssetVersionU.
+  ViewData['asset_version'] := TAssetVersion.Current;
 
   // Current user from session (populated by AuthController in Phase 3).
   FCurrentUserId := 0;
@@ -213,9 +235,53 @@ begin
     LFlash := LObj.O['showFlash'];
     LFlash.S['type'] := AType;
     LFlash.S['message'] := AMessage;
-    Context.Response.SetCustomHeader('HX-Trigger', LObj.ToJSON);
+    SendTriggers(LObj.ToJSON);
   finally
     LObj.Free;
+  end;
+end;
+
+procedure TBaseController.SendTriggers(const AJson: string);
+var
+  LChar: Char;
+  LText: TStringBuilder;
+begin
+  LText := TStringBuilder.Create;
+  try
+    for LChar in AJson do
+      if Ord(LChar) > 126 then
+        LText.Append('\u').Append(IntToHex(Ord(LChar), 4))
+      else
+        LText.Append(LChar);
+    Context.Response.SetCustomHeader('HX-Trigger', LText.ToString);
+  finally
+    LText.Free;
+  end;
+end;
+
+procedure TBaseController.RenderError(AStatus: Integer; const AMessage: string);
+begin
+  Context.Response.StatusCode := AStatus;
+  Render('<div class="notification is-danger">' +
+    TNetEncoding.HTML.Encode(AMessage) + '</div>');
+end;
+
+function TBaseController.TryLoadOwnedAdventure(AAdvId: Int64;
+  out AAdv: TAdventure): Boolean;
+var
+  LRepo: TAdventuresRepo;
+begin
+  LRepo := TAdventuresRepo.Create(CMainConnection);
+  try
+    Result := LRepo.TryGetById(AAdvId, AAdv)
+      and (AAdv.UserId = CurrentUserId);
+  finally
+    LRepo.Free;
+  end;
+  if not Result then
+  begin
+    Context.Response.StatusCode := HTTP_STATUS.NotFound;
+    Render(SAdventureGone);
   end;
 end;
 
